@@ -7,10 +7,10 @@ export const metadata: Metadata = {
     "Track your hostel parcels, book evening delivery slots, and view your 4-digit handoff PIN.",
 };
 import { createClient } from "@/lib/supabase/server";
+import { getActiveHostelsCached } from "@/lib/data/hostels";
 import { StudentDashboardClient } from "@/components/dashboards/StudentDashboardClient";
 import type {
   DeliverySlot,
-  Hostel,
   Parcel,
   ParcelEvent,
 } from "@/types/database";
@@ -23,7 +23,7 @@ export default async function StudentDashboardPage() {
     { data: parcels, error: parcelsError },
     { data: slots, error: slotsError },
     { data: events, error: eventsError },
-    { data: hostels, error: hostelsError },
+    hostels,
   ] = await Promise.all([
     supabase
       .from("parcels")
@@ -44,19 +44,14 @@ export default async function StudentDashboardPage() {
       .order("created_at", { ascending: false })
       .limit(50)
       .returns<ParcelEvent[]>(),
-    supabase
-      .from("hostels")
-      .select("*")
-      .eq("is_active", true)
-      .returns<Hostel[]>(),
+    getActiveHostelsCached(),
   ]);
 
-  if (parcelsError || slotsError || eventsError || hostelsError) {
+  if (parcelsError || slotsError || eventsError) {
     console.error("[StudentDashboardPage] query error", {
       parcelsError: parcelsError?.message,
       slotsError: slotsError?.message,
       eventsError: eventsError?.message,
-      hostelsError: hostelsError?.message,
     });
   }
 

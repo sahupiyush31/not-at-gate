@@ -2,6 +2,9 @@
   "name": "not-at-gate",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=26.15.1"
+  },
   "description": "A free, real-time campus parcel handoff system for hostels and nearby PGs at SNPSU, Bengaluru.",
   "scripts": {
     "dev": "next dev --turbopack",

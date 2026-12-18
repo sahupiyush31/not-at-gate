@@ -7,9 +7,9 @@ export const metadata: Metadata = {
     "Log incoming student parcels, monitor unattended packages, and dispatch to hostel runners.",
 };
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
+import { getActiveHostelsCached } from "@/lib/data/hostels";
 import { CaretakerDashboardClient } from "@/components/dashboards/CaretakerDashboardClient";
 import type {
-  Hostel,
   HostelStaffAssignment,
   Parcel,
   Profile,
@@ -22,7 +22,7 @@ export default async function CaretakerHubPage() {
   const [
     { data: myAssignments, error: assignmentsError },
     { data: parcels, error: parcelsError },
-    { data: hostels, error: hostelsError },
+    hostels,
   ] = await Promise.all([
     supabase
       .from("hostel_staff_assignments")
@@ -35,18 +35,13 @@ export default async function CaretakerHubPage() {
       .select("*")
       .order("created_at", { ascending: false })
       .returns<Parcel[]>(),
-    supabase
-      .from("hostels")
-      .select("*")
-      .eq("is_active", true)
-      .returns<Hostel[]>(),
+    getActiveHostelsCached(),
   ]);
 
-  if (assignmentsError || parcelsError || hostelsError) {
+  if (assignmentsError || parcelsError) {
     console.error("[CaretakerHubPage] query error", {
       assignmentsError: assignmentsError?.message,
       parcelsError: parcelsError?.message,
-      hostelsError: hostelsError?.message,
     });
   }
 

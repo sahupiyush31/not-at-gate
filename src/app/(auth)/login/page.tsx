@@ -12,53 +12,70 @@ export default function LoginPage() {
   const router = useRouter();
   const { toast } = useToast();
 
-  const [email, setEmail] = useState("");
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [channel, setChannel] = useState<"email" | "phone">("email");
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
-  const [step, setStep] = useState<"email" | "verify">("email");
+  const [otpType, setOtpType] = useState<"email" | "signup" | "sms">("email");
+  const [verifiedIdentifier, setVerifiedIdentifier] = useState("");
+  const [step, setStep] = useState<"credentials" | "otp">("credentials");
   const [loading, setLoading] = useState(false);
 
-  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedInput = identifier.trim();
+  const isEduInEmail =
+    channel === "email" &&
+    /^[^@]+@([a-z0-9-]+\.)*edu\.in$/i.test(normalizedInput);
 
-  async function handleSendOtp(e: React.FormEvent) {
+  async function handlePasswordStep(e: React.FormEvent) {
     e.preventDefault();
-    if (!normalizedEmail) return;
+    if (!normalizedInput || password.length < 8) return;
 
     setLoading(true);
     try {
-      const supabase = createClient();
-      const siteUrl =
-        process.env.NEXT_PUBLIC_SITE_URL ?? window.location.origin;
-
-      const { error } = await supabase.auth.signInWithOtp({
-        email: normalizedEmail,
-        options: {
-          emailRedirectTo: `${siteUrl}/auth/callback`,
-          shouldCreateUser: true,
-        },
+      const res = await fetch("/api/auth/password-step", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          channel,
+          identifier: normalizedInput,
+          password,
+        }),
       });
 
-      if (error) {
+      const data = (await res.json()) as {
+        ok?: boolean;
+        identifier?: string;
+        otpType?: "email" | "signup" | "sms";
+        message?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !data.ok) {
         toast({
           variant: "error",
-          title: "Could not send sign-in email",
-          description: error.message,
+          title: mode === "signup" ? "Sign-up failed" : "Sign-in failed",
+          description: data.error ?? "Check your credentials and try again.",
         });
         return;
       }
 
-      setStep("verify");
+      setVerifiedIdentifier(data.identifier ?? normalizedInput);
+      setOtpType(data.otpType ?? (channel === "email" ? "email" : "sms"));
+      setStep("otp");
       toast({
         variant: "success",
-        title: "Check your inbox",
+        title: "OTP sent",
         description:
-          "We sent a sign-in link and 6-digit verification code to your email.",
+          data.message ?? "Enter the 6-digit verification code sent to you.",
       });
     } catch (err) {
       toast({
         variant: "error",
-        title: "Sign-in error",
+        title: "Authentication error",
         description:
-          err instanceof Error ? err.message : "Unable to send sign-in email",
+          err instanceof Error ? err.message : "Unable to verify credentials",
       });
     } finally {
       setLoading(false);
@@ -72,7 +89,7 @@ export default function LoginPage() {
       toast({
         variant: "error",
         title: "Invalid code",
-        description: "Enter the 6-digit code from your email.",
+        description: "Enter the 6-digit code sent to you.",
       });
       return;
     }
@@ -80,11 +97,19 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.verifyOtp({
-        email: normalizedEmail,
-        token: cleanedOtp,
-        type: "email",
-      });
+      const target = verifiedIdentifier || normalizedInput;
+      const { error } =
+        channel === "phone"
+          ? await supabase.auth.verifyOtp({
+              phone: target,
+              token: cleanedOtp,
+              type: "sms",
+            })
+          : await supabase.auth.verifyOtp({
+              email: target,
+              token: cleanedOtp,
+              type: otpType === "signup" ? "signup" : "email",
+            });
 
       if (error) {
         toast({
@@ -102,6 +127,13 @@ export default function LoginPage() {
       });
       router.push("/dashboard");
       router.refresh();
+    } catch (err) {
+      toast({
+        variant: "error",
+        title: "Verification error",
+        description:
+          err instanceof Error ? err.message : "Unable to verify OTP",
+      });
     } finally {
       setLoading(false);
     }
@@ -124,46 +156,135 @@ export default function LoginPage() {
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12">
         <div className="liquid-glass rounded-3xl p-6 sm:p-8">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#7a3e22]">
-            Passwordless Sign In
+            Two-Step Sign In
           </p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#3b2114]">
-            Sign in to Not At Gate
+            {mode === "signin"
+              ? "Sign in to Not At Gate"
+              : "Create your Not At Gate account"}
           </h1>
           <p className="mt-1.5 text-sm text-[#6b4430]">
-            No password needed—we&apos;ll email you a quick sign-in link and
-            6-digit code.
+            Enter your email or phone number with your password, then verify
+            with a 6-digit OTP.
           </p>
 
-          {step === "email" ? (
+          {step === "credentials" ? (
             <form
-              onSubmit={handleSendOtp}
-              className="mt-6 space-y-4 border-t border-[#ebd9cb]/80 pt-6"
+              onSubmit={handlePasswordStep}
+              className="mt-6 space-y-4 border-t border-[#ebd9cb]/80 pt-5"
             >
+              {/* Mode Toggle */}
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f7f2ea] p-1">
+                <button
+                  type="button"
+                  onClick={() => setMode("signin")}
+                  className={`min-h-[36px] rounded-lg text-xs font-semibold transition ${
+                    mode === "signin"
+                      ? "bg-[#7a3e22] text-[#fdfbf3]"
+                      : "text-[#6b4430] hover:text-[#3b2114]"
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("signup")}
+                  className={`min-h-[36px] rounded-lg text-xs font-semibold transition ${
+                    mode === "signup"
+                      ? "bg-[#7a3e22] text-[#fdfbf3]"
+                      : "text-[#6b4430] hover:text-[#3b2114]"
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
+
+              {/* Channel Toggle */}
+              <div className="flex items-center gap-4 text-xs">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[#3b2114]">
+                  <input
+                    type="radio"
+                    name="auth-channel"
+                    checked={channel === "email"}
+                    onChange={() => {
+                      setChannel("email");
+                      setIdentifier("");
+                    }}
+                    className="accent-[#7a3e22]"
+                  />
+                  <span>Email</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[#3b2114]">
+                  <input
+                    type="radio"
+                    name="auth-channel"
+                    checked={channel === "phone"}
+                    onChange={() => {
+                      setChannel("phone");
+                      setIdentifier("");
+                    }}
+                    className="accent-[#7a3e22]"
+                  />
+                  <span>Phone Number</span>
+                </label>
+              </div>
+
               <div>
                 <label
-                  htmlFor="email"
+                  htmlFor="identifier"
                   className="block text-xs font-semibold text-[#3b2114]"
                 >
-                  Email address
+                  {channel === "email" ? "Email address" : "Phone number"}
                 </label>
                 <input
-                  id="email"
-                  type="email"
+                  id="identifier"
+                  type={channel === "email" ? "email" : "tel"}
                   required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="liquid-glass-input mt-2 w-full rounded-xl px-3.5 py-3 text-sm text-[#3b2114] placeholder:text-[#834b30]/70 focus:border-[#7a3e22] focus:outline-none focus:ring-2 focus:ring-[#7a3e22]/25"
+                  autoComplete={channel === "email" ? "email" : "tel"}
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder={
+                    channel === "email" ? "you@college.edu.in" : "+919876543210"
+                  }
+                  className="liquid-glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-[#3b2114] placeholder:text-[#834b30]/70 focus:border-[#7a3e22] focus:outline-none focus:ring-2 focus:ring-[#7a3e22]/25"
+                />
+                {channel === "email" && normalizedInput.includes("@") ? (
+                  <p className="mt-1.5 text-[11px] text-[#6b4430]">
+                    {isEduInEmail
+                      ? ".edu.in student email detected — instant student access."
+                      : "Non-.edu.in emails start as staff pending admin approval."}
+                  </p>
+                ) : null}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="password"
+                  className="block text-xs font-semibold text-[#3b2114]"
+                >
+                  Password
+                </label>
+                <input
+                  id="password"
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete={
+                    mode === "signin" ? "current-password" : "new-password"
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  className="liquid-glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-[#3b2114] placeholder:text-[#834b30]/70 focus:border-[#7a3e22] focus:outline-none focus:ring-2 focus:ring-[#7a3e22]/25"
                 />
               </div>
 
               <button
                 type="submit"
-                disabled={loading || !normalizedEmail}
+                disabled={loading || !normalizedInput || password.length < 8}
                 className="flex min-h-[44px] w-full items-center justify-center rounded-full bg-[#7a3e22] px-4 py-3 text-sm font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
               >
-                {loading ? "Sending code..." : "Continue with Email"}
+                {loading ? "Verifying password..." : "Continue to OTP"}
               </button>
 
               <p className="text-center text-[11px] leading-relaxed text-[#6b4430]">
@@ -198,9 +319,8 @@ export default function LoginPage() {
               className="mt-6 space-y-4 border-t border-[#ebd9cb]/80 pt-6"
             >
               <p className="border-l-2 border-[#7a3e22] pl-3 text-xs text-[#5c3a28]">
-                Sent to{" "}
-                <strong className="text-[#3b2114]">{normalizedEmail}</strong>.
-                Click the link in your email or enter the 6-digit code below.
+                Password verified. Enter the 6-digit OTP sent to{" "}
+                <strong className="text-[#3b2114]">{verifiedIdentifier}</strong>.
               </p>
 
               <div>
@@ -208,7 +328,7 @@ export default function LoginPage() {
                   htmlFor="otp"
                   className="block text-xs font-semibold text-[#3b2114]"
                 >
-                  6-digit code
+                  6-digit OTP
                 </label>
                 <input
                   id="otp"
@@ -230,18 +350,18 @@ export default function LoginPage() {
                 disabled={loading || otp.length !== 6}
                 className="flex min-h-[44px] w-full items-center justify-center rounded-full bg-[#7a3e22] px-4 py-3 text-sm font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
               >
-                {loading ? "Verifying..." : "Verify & Sign In"}
+                {loading ? "Verifying..." : "Verify OTP & Sign In"}
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  setStep("email");
+                  setStep("credentials");
                   setOtp("");
                 }}
                 className="liquid-glass-subtle min-h-[40px] w-full rounded-full px-4 py-2.5 text-xs font-medium text-[#7a3e22] transition hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
               >
-                Use a different email
+                Back to credentials
               </button>
             </form>
           )}

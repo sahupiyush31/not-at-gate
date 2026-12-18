@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile, UserRole } from "@/types/database";
@@ -23,6 +24,15 @@ export async function getCurrentUserWithProfile(): Promise<{
   email: string;
   profile: Profile;
 } | null> {
+  const cookieStore = await cookies();
+  const hasAuthCookie = cookieStore
+    .getAll()
+    .some((c) => c.name.startsWith("sb-"));
+
+  if (!hasAuthCookie) {
+    return null;
+  }
+
   const supabase = await createClient();
   const {
     data: { user },

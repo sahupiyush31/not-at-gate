@@ -1,15 +1,32 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+const PUBLIC_PATHS = new Set(["/", "/login", "/privacy", "/terms", "/cookies"]);
+
 export async function middleware(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request });
+  const response = NextResponse.next({ request });
+
+  const hasSupabaseCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith("sb-"));
+
+  // Skip remote Supabase Auth round-trip on public pages when unauthenticated.
+  if (PUBLIC_PATHS.has(request.nextUrl.pathname) && !hasSupabaseCookie) {
+    return response;
+  }
+
+  if (!hasSupabaseCookie) {
+    return response;
+  }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!url || !anonKey) {
-    return supabaseResponse;
+    return response;
   }
+
+  let supabaseResponse = response;
 
   const supabase = createServerClient(url, anonKey, {
     cookies: {
@@ -34,7 +51,6 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  // Refresh session if expired; do not trust getSession() for authorization.
   await supabase.auth.getUser();
 
   return supabaseResponse;

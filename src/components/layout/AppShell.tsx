@@ -25,7 +25,6 @@ interface AppShellProps {
 export function AppShell({
   email,
   role,
-  realtimeConnected,
   children,
 }: AppShellProps) {
   const router = useRouter();
@@ -50,23 +49,6 @@ export function AppShell({
           <BrandMark />
 
           <div className="flex items-center gap-3 sm:gap-4">
-            {typeof realtimeConnected === "boolean" ? (
-              <span
-                className="liquid-glass-subtle inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-[#6b4430]"
-                title={realtimeConnected ? "Live updates active" : "Reconnecting"}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`h-2 w-2 rounded-full ${
-                    realtimeConnected ? "bg-[#7a3e22]" : "bg-[#d2bcae]"
-                  }`}
-                />
-                <span className="hidden sm:inline">
-                  {realtimeConnected ? "Live" : "Reconnecting"}
-                </span>
-              </span>
-            ) : null}
-
             <div className="hidden text-right sm:block">
               <p className="max-w-[200px] truncate text-xs font-medium text-[#3b2114]">
                 {email}

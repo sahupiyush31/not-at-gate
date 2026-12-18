@@ -36,3 +36,10 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Added `public/logo.png` (`1440×1144`) and wired it into `BrandMark.tsx` (clickable header logo) and `src/app/layout.tsx` (favicon/apple icon).
 - Extracted exact hex colors from `public/logo.png` (`#fdfbf3` background, `#f7f2ea` surface, `#ebd9cb` / `#d2bcae` borders, `#7a3e22` primary espresso accent, `#3b2114` / `#5c3a28` / `#6b4430` / `#834b30` text, `#b42318` urgent/error) and applied them across `globals.css`, `SakuraCanvas.tsx`, `AppShell.tsx`, `SiteFooter.tsx`, `ConsentBanner.tsx`, `LegalPageShell.tsx`, `StatusBadge.tsx`, `ToastProvider.tsx`, all pages, and `resend.ts` email templates.
 - Updated `DESIGN.md` to match the final logo-derived palette.
+
+### Phase 6 — Two-Step Password + OTP Auth, .edu.in Support, Performance & Scale
+- Replaced magic-link auth with two-step **Email/Phone + Password -> 6-digit OTP** (`src/app/api/auth/password-step/route.ts` + `src/app/(auth)/login/page.tsx`) so session cookies are only issued after OTP verification.
+- Updated `supabase/migrations/0004_edu_in_and_indexes.sql` to grant instant `student` access to any `.edu.in` email (and phone-based sign-ups) and added commercial-scale PostgreSQL indexes across `parcels`, `delivery_slots`, `parcel_events`, `hostel_staff_assignments`, and `profiles`.
+- Reduced latency/ping by skipping Supabase Auth network calls on unauthenticated requests in `src/middleware.ts` and `src/lib/auth/require-role.ts`, adding `unstable_cache` for active hostels (`src/lib/data/hostels.ts`), and setting static asset cache headers in `next.config.ts`.
+- Removed the top-right `Live` status badge from `AppShell.tsx` and replaced the frosted-glass Cookie Preferences modal in `ConsentBanner.tsx` with a solid, clear `#fdfbf3` dialog.
+- Pinned Node.js `>=26.15.1` in `package.json`, `.node-version`, and `.nvmrc`.

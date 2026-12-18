@@ -5,7 +5,7 @@ import { SakuraRain } from "sakura-rain/react";
 export function SakuraCanvas() {
   return (
     <SakuraRain
-      count={24}
+      count={18}
       speed={0.65}
       wind={0.2}
       size={[9, 17]}

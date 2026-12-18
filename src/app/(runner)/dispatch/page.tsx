@@ -7,8 +7,9 @@ export const metadata: Metadata = {
     "View assigned hostel drops, urgent Deliver Now requests, and verify 4-digit student handoff PINs.",
 };
 import { createClient } from "@/lib/supabase/server";
+import { getActiveHostelsCached } from "@/lib/data/hostels";
 import { RunnerDashboardClient } from "@/components/dashboards/RunnerDashboardClient";
-import type { DeliverySlot, Hostel, Parcel } from "@/types/database";
+import type { DeliverySlot, Parcel } from "@/types/database";
 
 export default async function RunnerDispatchPage() {
   const { userId, email, profile } = await requireRole(["delivery_runner"]);
@@ -16,7 +17,7 @@ export default async function RunnerDispatchPage() {
 
   const [
     { data: parcels, error: parcelsError },
-    { data: hostels, error: hostelsError },
+    hostels,
     { data: slots, error: slotsError },
   ] = await Promise.all([
     supabase
@@ -25,11 +26,7 @@ export default async function RunnerDispatchPage() {
       .in("status", ["ready_for_dispatch", "in_transit", "delivered"])
       .order("created_at", { ascending: false })
       .returns<Parcel[]>(),
-    supabase
-      .from("hostels")
-      .select("*")
-      .eq("is_active", true)
-      .returns<Hostel[]>(),
+    getActiveHostelsCached(),
     supabase
       .from("delivery_slots")
       .select("*")
@@ -37,10 +34,9 @@ export default async function RunnerDispatchPage() {
       .returns<DeliverySlot[]>(),
   ]);
 
-  if (parcelsError || hostelsError || slotsError) {
+  if (parcelsError || slotsError) {
     console.error("[RunnerDispatchPage] query error", {
       parcelsError: parcelsError?.message,
-      hostelsError: hostelsError?.message,
       slotsError: slotsError?.message,
     });
   }

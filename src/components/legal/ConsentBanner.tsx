@@ -153,64 +153,62 @@ export function ConsentBanner() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="consent-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3b2114]/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3b2114]/60 p-4"
         >
-          <div className="liquid-glass w-full max-w-lg rounded-3xl p-6">
+          <div className="w-full max-w-md rounded-2xl border border-[#d2bcae] bg-[#fdfbf3] p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2
                   id="consent-modal-title"
                   className="text-base font-bold text-[#3b2114]"
                 >
-                  Privacy &amp; Cookie Preferences
+                  Cookie Settings
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#6b4430]">
-                  Manage how Not At Gate stores data on your browser under
-                  India&apos;s DPDP Act, 2023.
+                  Choose which cookies Not At Gate may store on your device.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                aria-label="Close privacy preferences"
+                aria-label="Close cookie settings"
                 className="rounded-md p-1.5 text-[#834b30] hover:bg-[#f7f2ea] hover:text-[#3b2114] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-5 divide-y divide-[#ebd9cb] border-y border-[#ebd9cb]">
-              <div className="flex items-center justify-between gap-3 py-4">
-                <div>
+            <div className="mt-5 space-y-3">
+              <div className="rounded-xl border border-[#ebd9cb] bg-[#f7f2ea] p-4">
+                <div className="flex items-center justify-between gap-3">
                   <p className="text-sm font-semibold text-[#3b2114]">
-                    Strictly Necessary Cookies
+                    Essential Cookies
                   </p>
-                  <p className="mt-0.5 text-xs text-[#6b4430]">
-                    Required for sign-in sessions, role security, and
-                    remembering your consent choice.
-                  </p>
+                  <span className="rounded-full bg-[#7a3e22] px-2.5 py-0.5 text-[11px] font-semibold text-[#fdfbf3]">
+                    Always On
+                  </span>
                 </div>
-                <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-[#7a3e22]">
-                  Always Active
-                </span>
+                <p className="mt-1 text-xs text-[#6b4430]">
+                  Needed to keep you signed in and remember this choice.
+                </p>
               </div>
 
-              <label className="flex cursor-pointer items-center justify-between gap-3 py-4">
-                <div>
+              <label className="block cursor-pointer rounded-xl border border-[#ebd9cb] bg-white p-4">
+                <div className="flex items-center justify-between gap-3">
                   <p className="text-sm font-semibold text-[#3b2114]">
                     Optional Analytics
                   </p>
-                  <p className="mt-0.5 text-xs text-[#6b4430]">
-                    Currently unused—Not At Gate does not run third-party
-                    analytics or ad trackers.
-                  </p>
+                  <input
+                    type="checkbox"
+                    checked={analyticsEnabled}
+                    onChange={(e) => setAnalyticsEnabled(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#d2bcae] accent-[#7a3e22] focus:ring-[#7a3e22]"
+                  />
                 </div>
-                <input
-                  type="checkbox"
-                  checked={analyticsEnabled}
-                  onChange={(e) => setAnalyticsEnabled(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#d2bcae] bg-[#fdfbf3] accent-[#7a3e22] focus:ring-[#7a3e22]"
-                />
+                <p className="mt-1 text-xs text-[#6b4430]">
+                  Off by default. We do not use third-party ad or tracking
+                  cookies.
+                </p>
               </label>
             </div>
 
@@ -218,16 +216,16 @@ export function ConsentBanner() {
               <button
                 type="button"
                 onClick={() => saveChoice(false)}
-                className="min-h-[40px] rounded-lg border border-[#d2bcae] px-4 py-2 text-xs font-medium text-[#7a3e22] transition hover:bg-[#f7f2ea] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
+                className="min-h-[40px] rounded-lg border border-[#d2bcae] bg-white px-4 py-2 text-xs font-medium text-[#7a3e22] transition hover:bg-[#f7f2ea] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
               >
-                Necessary Only
+                Essential Only
               </button>
               <button
                 type="button"
                 onClick={() => saveChoice(analyticsEnabled)}
                 className="min-h-[40px] rounded-lg bg-[#7a3e22] px-4 py-2 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
               >
-                Save Preferences
+                Save Choice
               </button>
             </div>
           </div>
