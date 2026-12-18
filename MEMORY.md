@@ -1,0 +1,38 @@
+# Project Memory & Changelog — Not At Gate
+
+This file tracks all major architectural, database, security, legal, and UI changes made to the project so both human contributors and AI agents have full context.
+
+## Timeline of Changes
+
+### Phase 1 — Initial Build & Core Supabase Setup
+- Scaffolded Next.js 15 App Router project with TypeScript and Tailwind CSS v4.
+- Implemented Supabase Auth (passwordless Magic Link + 6-digit OTP), `/auth/callback`, `middleware.ts`, and role-based routing (`requireRole`, `getRoleHomePath`).
+- Created `supabase/migrations/0001_campus_drop.sql` with `profiles`, `hostels`, `hostel_staff_assignments`, `parcels`, `delivery_slots`, `parcel_events`, `parcel_secrets`, RLS policies, and security-definer RPCs (`intake_parcel`, `book_delivery_slot`, `request_deliver_now`, `assign_parcel_to_runner`, `verify_delivery_pin`, `admin_system_health`).
+- Implemented AES-256-GCM 4-digit PIN encryption (`src/lib/security/pin.ts`), `/api/hub/intake`, `/api/parcels/[id]/pin`, and `/api/notifications` (Resend + Telegram).
+- Built role dashboards: Resident (`/dashboard`), Caretaker (`/hub`), Delivery Runner (`/dispatch`), Super Admin (`/staff`), and Pending (`/pending`).
+- Cleaned landing and login copy to remove sample/fake statistics and unnecessary technical jargon.
+
+### Phase 2 — Database Permissions & Operational Fixes
+- **Fixed missing `service_role` grants:** Added `supabase/migrations/0002_service_role_grants.sql` granting `SELECT` on `profiles`, `hostels`, `hostel_staff_assignments`, `parcels`, `delivery_slots`, and `parcel_events` to `service_role` (resolving empty runner dropdown in `/hub`).
+- Added `{ error }` logging across Server Components (`dashboard/page.tsx`, `hub/page.tsx`, `dispatch/page.tsx`, `staff/page.tsx`).
+- Added live queue search filters to `/hub` and `/dispatch`, plus a **Refresh** button in `/hub` to sync newly assigned runners.
+- Added `suppressHydrationWarning` on `<html>` and `<body>` in `src/app/layout.tsx`.
+- Added unit tests for PIN helpers (`src/lib/security/pin.test.mjs`) and `"test"` script in `package.json`.
+
+### Phase 3 — Legal & DPDP Act (2023) Compliance
+- Added `/privacy` (`src/app/privacy/page.tsx`), `/terms` (`src/app/terms/page.tsx`, noting Refund Policy is on hold while free), and `/cookies` (`src/app/cookies/page.tsx`).
+- Added `ConsentBanner` (`src/components/legal/ConsentBanner.tsx`) with persistent `localStorage` + `cd_consent` cookie storage and a **Cookie Settings** preferences modal.
+- Added shared `SiteFooter` (`src/components/layout/SiteFooter.tsx`) with copyright notice and legal/cookie links across all pages.
+
+### Phase 4 — Sakura Theme Redesign, Rebrand to "Not At Gate" & Open Access
+- Installed `sakura-rain` and integrated `SakuraCanvas` (`src/components/ui/SakuraCanvas.tsx`) into `src/app/layout.tsx`.
+- Removed background grid (`.bg-ops-grid`), gradients, `GlassCard` component, and decorative icon boxes; standardized on `#0e0c0f` dark background, hairline dividers, and single sakura pink (`pink-300` / `#f9a8d4`) accent.
+- Added clickable logo component (`BrandMark.tsx`), custom 404 page (`src/app/not-found.tsx`), per-route metadata titles/descriptions, and mobile overflow/header improvements (`AppShell.tsx`).
+- Renamed project branding from **Campus Drop** to **Not At Gate** across UI, metadata, email templates, and `package.json`.
+- Removed SNPSU / `@stud.snpsu.edu.in` domain restrictions in `src/app/api/hub/intake/route.ts`, `src/app/(auth)/login/page.tsx`, UI copy, legal pages, and added `supabase/migrations/0003_open_to_all.sql` so any valid email receives resident access.
+- Added `PRD.md`, `ARCHITECTURE.md`, `DESIGN.md`, and `MEMORY.md`.
+
+### Phase 5 — Custom Logo Integration & Palette Alignment
+- Added `public/logo.png` (`1440×1144`) and wired it into `BrandMark.tsx` (clickable header logo) and `src/app/layout.tsx` (favicon/apple icon).
+- Extracted exact hex colors from `public/logo.png` (`#fdfbf3` background, `#f7f2ea` surface, `#ebd9cb` / `#d2bcae` borders, `#7a3e22` primary espresso accent, `#3b2114` / `#5c3a28` / `#6b4430` / `#834b30` text, `#b42318` urgent/error) and applied them across `globals.css`, `SakuraCanvas.tsx`, `AppShell.tsx`, `SiteFooter.tsx`, `ConsentBanner.tsx`, `LegalPageShell.tsx`, `StatusBadge.tsx`, `ToastProvider.tsx`, all pages, and `resend.ts` email templates.
+- Updated `DESIGN.md` to match the final logo-derived palette.

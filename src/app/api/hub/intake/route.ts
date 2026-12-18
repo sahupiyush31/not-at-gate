@@ -1,0 +1,124 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { encryptPin, generatePin } from "@/lib/security/pin";
+import { sendNotificationEmail } from "@/lib/notifications/resend";
+import { sendTelegramStaffAlert } from "@/lib/notifications/telegram";
+import type { Profile } from "@/types/database";
+
+const intakeSchema = z.object({
+  studentEmail: z
+    .string()
+    .trim()
+    .email("Enter a valid recipient email"),
+  hostelId: z.string().uuid("Select a valid hostel hub"),
+  roomLabel: z.string().trim().min(1, "Room label is required").max(40),
+  trackingNumber: z
+    .string()
+    .trim()
+    .min(2, "Tracking number is required")
+    .max(80),
+  carrier: z.string().trim().max(60).optional(),
+});
+
+export async function POST(request: Request) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .single<Pick<Profile, "role">>();
+
+  if (!profile || profile.role !== "caretaker") {
+    return NextResponse.json(
+      { error: "Only approved caretakers can log parcel intake" },
+      { status: 403 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const parsed = intakeSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Validation failed" },
+      { status: 400 }
+    );
+  }
+
+  const { studentEmail, hostelId, roomLabel, trackingNumber, carrier } =
+    parsed.data;
+
+  let pin: string;
+  let pinCiphertext: string;
+  try {
+    pin = generatePin();
+    pinCiphertext = encryptPin(pin);
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Server PIN encryption is not configured",
+      },
+      { status: 500 }
+    );
+  }
+
+  const { data: parcelId, error: rpcError } = await supabase.rpc(
+    "intake_parcel",
+    {
+      p_student_email: studentEmail.toLowerCase(),
+      p_hostel_id: hostelId,
+      p_room_label: roomLabel,
+      p_tracking_number: trackingNumber,
+      p_carrier: carrier ?? "",
+      p_pin: pin,
+      p_pin_ciphertext: pinCiphertext,
+    }
+  );
+
+  if (rpcError || !parcelId) {
+    return NextResponse.json(
+      { error: rpcError?.message ?? "Failed to log parcel intake" },
+      { status: 400 }
+    );
+  }
+
+  const { data: hostel } = await supabase
+    .from("hostels")
+    .select("name")
+    .eq("id", hostelId)
+    .single<{ name: string }>();
+
+  // Fire-and-forget notifications; database state is authoritative.
+  await Promise.allSettled([
+    sendNotificationEmail({
+      to: studentEmail.toLowerCase(),
+      event: "parcel_received",
+      trackingNumber,
+      hostelName: hostel?.name,
+      idempotencyKey: `intake-${parcelId}`,
+    }),
+    sendTelegramStaffAlert({
+      message: `📦 New parcel logged at ${hostel?.name ?? "Hostel Hub"} (${trackingNumber}). Ready for dispatch.`,
+    }),
+  ]);
+
+  return NextResponse.json({ parcelId }, { status: 201 });
+}

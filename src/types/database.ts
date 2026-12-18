@@ -1,0 +1,99 @@
+export type UserRole =
+  | "student"
+  | "pending_staff"
+  | "delivery_runner"
+  | "caretaker"
+  | "super_admin";
+
+export type ParcelStatus =
+  | "received"
+  | "ready_for_dispatch"
+  | "in_transit"
+  | "delivered"
+  | "exception"
+  | "cancelled";
+
+export type SlotStatus = "booked" | "completed" | "cancelled";
+
+export type ParcelEventType =
+  | "intake"
+  | "slot_booked"
+  | "urgent_requested"
+  | "runner_assigned"
+  | "delivery_attempted"
+  | "delivered"
+  | "exception"
+  | "cancelled";
+
+export interface Profile {
+  id: string;
+  email: string;
+  display_name: string | null;
+  role: UserRole;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Hostel {
+  id: string;
+  name: string;
+  building_code: string;
+  address: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HostelStaffAssignment {
+  user_id: string;
+  hostel_id: string;
+  assignment_role: "delivery_runner" | "caretaker";
+  assigned_by: string | null;
+  created_at: string;
+}
+
+export interface Parcel {
+  id: string;
+  student_id: string;
+  recipient_email: string;
+  hostel_id: string;
+  room_label: string;
+  tracking_number: string;
+  carrier: string | null;
+  status: ParcelStatus;
+  runner_id: string | null;
+  urgent_requested_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  dispatched_at: string | null;
+  delivered_at: string | null;
+}
+
+export interface DeliverySlot {
+  id: string;
+  parcel_id: string;
+  student_id: string;
+  hostel_id: string;
+  starts_at: string;
+  ends_at: string;
+  status: SlotStatus;
+  created_at: string;
+}
+
+export interface ParcelEvent {
+  id: string;
+  parcel_id: string;
+  student_id: string;
+  hostel_id: string;
+  actor_id: string | null;
+  event_type: ParcelEventType;
+  created_at: string;
+}
+
+export interface AdminSystemHealth {
+  active_hostels: number;
+  approved_staff: number;
+  open_parcels: number;
+  urgent_open_parcels: number;
+}
