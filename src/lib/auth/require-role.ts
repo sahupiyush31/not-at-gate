@@ -14,7 +14,11 @@ export function isAccountApprovedAndCurrent(profile: Profile): boolean {
   if (profile.verification_status !== "approved") {
     return false;
   }
-  if (isDocumentExpired(profile.documents_submitted_at)) {
+  // Use documents_submitted_at when available; fall back to updated_at if the
+  // Super Admin approved the account before documents_submitted_at was set.
+  const verificationTimestamp =
+    profile.documents_submitted_at ?? profile.updated_at;
+  if (isDocumentExpired(verificationTimestamp)) {
     return false;
   }
   return true;
@@ -94,7 +98,6 @@ export async function requireRole(allowedRoles: UserRole[]): Promise<{
     redirect("/login");
   }
 
-  // Strict approval + 7-day KYC gate for everyone except super_admin.
   if (!isAccountApprovedAndCurrent(session.profile)) {
     redirect("/pending");
   }

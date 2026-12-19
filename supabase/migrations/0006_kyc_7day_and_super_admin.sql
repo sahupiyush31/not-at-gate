@@ -3,6 +3,12 @@
 alter table public.profiles
   add column if not exists documents_submitted_at timestamptz;
 
+-- Backfill existing approved users so they get a 7-day window from their approval time.
+update public.profiles
+   set documents_submitted_at = coalesce(documents_submitted_at, updated_at, now())
+ where verification_status = 'approved'
+   and documents_submitted_at is null;
+
 -- Allow super_admin to assign student, delivery_runner, caretaker, super_admin,
 -- or revoke (pending_staff + verification_status = 'rejected').
 create or replace function public.admin_set_staff_role(
@@ -34,6 +40,10 @@ begin
          verification_status = case
            when p_role = 'pending_staff'::public.user_role then 'rejected'
            else 'approved'
+         end,
+         documents_submitted_at = case
+           when p_role = 'pending_staff'::public.user_role then null
+           else coalesce(documents_submitted_at, now())
          end,
          updated_at = now()
    where id = p_user_id

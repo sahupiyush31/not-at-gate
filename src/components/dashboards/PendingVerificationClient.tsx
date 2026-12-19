@@ -186,10 +186,14 @@ export function PendingVerificationClient({
               </p>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d2bcae] bg-[#f7f2ea] px-3 py-1 text-[11px] font-semibold text-[#7a3e22]">
+            <button
+              type="button"
+              onClick={() => router.refresh()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#d2bcae] bg-[#f7f2ea] px-3 py-1 text-[11px] font-semibold text-[#7a3e22] transition hover:bg-[#ebd9cb]/60"
+            >
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Approval Pending</span>
-            </span>
+              <span>Approval Pending (Refresh)</span>
+            </button>
           </div>
 
           <p className="mt-4 rounded-2xl border border-[#ebd9cb] bg-[#f7f2ea]/85 px-4 py-3 text-xs leading-relaxed text-[#5c3a28]">

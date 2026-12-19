@@ -203,17 +203,29 @@ export async function POST(request: Request) {
   const nextRole =
     currentProfile?.role === "super_admin" ? "super_admin" : "pending_staff";
 
-  const { error: profileError } = await serviceClient
+  const updatePayload: Record<string, unknown> = {
+    role: nextRole,
+    requested_role: requestedRoleRaw,
+    date_of_birth: isStaffRole ? dobRaw : null,
+    is_adult_confirmed: isStaffRole ? isAdultConfirmed : false,
+    verification_status: nextRole === "super_admin" ? "approved" : "pending",
+    documents_submitted_at: new Date().toISOString(),
+  };
+
+  let { error: profileError } = await serviceClient
     .from("profiles")
-    .update({
-      role: nextRole,
-      requested_role: requestedRoleRaw,
-      date_of_birth: isStaffRole ? dobRaw : null,
-      is_adult_confirmed: isStaffRole ? isAdultConfirmed : false,
-      verification_status: nextRole === "super_admin" ? "approved" : "pending",
-      documents_submitted_at: new Date().toISOString(),
-    })
+    .update(updatePayload)
     .eq("id", user.id);
+
+  // Fallback if migration 0006 has not been run yet (documents_submitted_at missing).
+  if (profileError && profileError.message.includes("documents_submitted_at")) {
+    delete updatePayload.documents_submitted_at;
+    const retry = await serviceClient
+      .from("profiles")
+      .update(updatePayload)
+      .eq("id", user.id);
+    profileError = retry.error;
+  }
 
   if (profileError) {
     console.error("[verification/submit] profile update error", {
