@@ -32,6 +32,7 @@ export default async function SuperAdminStaffPage() {
       .from("profiles")
       .select("*")
       .in("role", ["pending_staff", "student", "delivery_runner", "caretaker"])
+      .neq("verification_status", "rejected")
       .order("created_at", { ascending: false })
       .returns<Profile[]>(),
     supabase

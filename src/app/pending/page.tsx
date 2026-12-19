@@ -1,15 +1,20 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { requireRole } from "@/lib/auth/require-role";
+import { redirect } from "next/navigation";
+import {
+  getCurrentUserWithProfile,
+  getRoleHomePath,
+  isAccountApprovedAndCurrent,
+} from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
-import { isValidRequestedRole } from "@/lib/security/kyc";
+import { isDocumentExpired, isValidRequestedRole } from "@/lib/security/kyc";
 import { PendingVerificationClient } from "@/components/dashboards/PendingVerificationClient";
 import type { RequestedRole, VerificationDocument } from "@/types/database";
 
 export const metadata: Metadata = {
-  title: "Verification & Approval — Not At Gate",
+  title: "Approval Pending — Not At Gate",
   description:
-    "Upload required verification documents and wait for Super Admin approval.",
+    "Upload required verification documents every 7 days and wait for Super Admin approval.",
 };
 
 export default async function PendingStaffPage({
@@ -17,7 +22,16 @@ export default async function PendingStaffPage({
 }: {
   searchParams: Promise<{ role?: string }>;
 }) {
-  const { userId, email, profile } = await requireRole(["pending_staff"]);
+  const session = await getCurrentUserWithProfile();
+  if (!session) {
+    redirect("/login");
+  }
+
+  if (isAccountApprovedAndCurrent(session.profile)) {
+    redirect(getRoleHomePath(session.profile.role));
+  }
+
+  const { userId, email, profile } = session;
   const params = await searchParams;
   const cookieStore = await cookies();
   const cookieRole = cookieStore.get("nag_requested_role")?.value ?? "";
@@ -25,7 +39,10 @@ export default async function PendingStaffPage({
   let initialRole: RequestedRole = "student";
   if (params.role && isValidRequestedRole(params.role)) {
     initialRole = params.role;
-  } else if (profile.requested_role && isValidRequestedRole(profile.requested_role)) {
+  } else if (
+    profile.requested_role &&
+    isValidRequestedRole(profile.requested_role)
+  ) {
     initialRole = profile.requested_role;
   } else if (isValidRequestedRole(cookieRole)) {
     initialRole = cookieRole;
@@ -45,12 +62,15 @@ export default async function PendingStaffPage({
     });
   }
 
+  const isExpired = isDocumentExpired(profile.documents_submitted_at);
+
   return (
     <PendingVerificationClient
       email={email}
       profile={profile}
       initialRole={initialRole}
       initialDocs={docs ?? []}
+      isExpired={isExpired}
     />
   );
 }

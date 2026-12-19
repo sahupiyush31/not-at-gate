@@ -1,7 +1,8 @@
 import Link from "next/link";
 import {
   getCurrentUserWithProfile,
-  getRoleHomePath,
+  getProfileHomePath,
+  isAccountApprovedAndCurrent,
 } from "@/lib/auth/require-role";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { SiteFooter } from "@/components/layout/SiteFooter";
@@ -35,9 +36,15 @@ const STEPS = [
 
 export default async function LandingPage() {
   const session = await getCurrentUserWithProfile();
-  const consoleHref = session
-    ? getRoleHomePath(session.profile.role)
-    : "/login";
+  const isApproved = session
+    ? isAccountApprovedAndCurrent(session.profile)
+    : false;
+  const consoleHref = session ? getProfileHomePath(session.profile) : "/login";
+  const ctaLabel = !session
+    ? "Sign In"
+    : isApproved
+      ? "My Parcels"
+      : "Approval Pending";
 
   return (
     <div className="flex min-h-screen flex-col text-[#3b2114]">
@@ -49,7 +56,7 @@ export default async function LandingPage() {
             href={consoleHref}
             className="inline-flex min-h-[38px] items-center rounded-full bg-[#7a3e22] px-4 py-2 text-xs font-semibold text-[#fdfbf3] shadow-sm transition hover:bg-[#63311a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
           >
-            {session ? "My Parcels" : "Sign In"}
+            {ctaLabel}
           </Link>
         </div>
       </header>
@@ -77,7 +84,11 @@ export default async function LandingPage() {
               href={consoleHref}
               className="inline-flex min-h-[44px] items-center rounded-full bg-[#7a3e22] px-6 py-3 text-sm font-semibold text-[#fdfbf3] shadow-sm transition hover:bg-[#63311a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
             >
-              {session ? "Open Dashboard" : "Get Started with Email"}
+              {!session
+                ? "Get Started"
+                : isApproved
+                  ? "Open Dashboard"
+                  : "Approval Pending"}
             </Link>
 
             <a
@@ -136,7 +147,7 @@ export default async function LandingPage() {
             href={consoleHref}
             className="liquid-glass-subtle inline-flex min-h-[40px] shrink-0 items-center rounded-full px-4 py-2 text-xs font-semibold text-[#7a3e22] transition hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
           >
-            {session ? "Go to Dashboard" : "Sign In"}
+            {!session ? "Sign In" : isApproved ? "Go to Dashboard" : "Approval Pending"}
           </Link>
         </section>
       </main>

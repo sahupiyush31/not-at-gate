@@ -23,7 +23,7 @@ const ROLE_OPTIONS: Array<{
     title: "Login as a Student",
     subtitle: "Receive parcels at your hostel or PG room.",
     docsNote:
-      "Registration requires Aadhaar Card, current course Fee Receipt, and Student ID Card (JPEG/PDF) + Super Admin approval.",
+      "Registration requires Student ID Card (mandatory), plus optional Fee Receipt & Aadhaar Card (JPEG/PDF) + Super Admin approval.",
   },
   {
     id: "delivery_runner",

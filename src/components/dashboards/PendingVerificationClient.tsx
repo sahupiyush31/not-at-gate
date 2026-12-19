@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ExternalLink, FileUp, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Clock, ExternalLink, FileUp } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
   DOC_LABELS,
   MAX_KYC_FILE_BYTES,
+  OPTIONAL_DOCS_BY_ROLE,
   REQUIRED_DOCS_BY_ROLE,
   ROLE_DISPLAY_NAMES,
 } from "@/lib/security/kyc";
@@ -23,6 +24,7 @@ interface PendingVerificationClientProps {
   profile: Profile;
   initialRole: RequestedRole;
   initialDocs: VerificationDocument[];
+  isExpired: boolean;
 }
 
 export function PendingVerificationClient({
@@ -30,6 +32,7 @@ export function PendingVerificationClient({
   profile,
   initialRole,
   initialDocs,
+  isExpired,
 }: PendingVerificationClientProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -47,7 +50,14 @@ export function PendingVerificationClient({
   const isStaffRole =
     selectedRole === "delivery_runner" || selectedRole === "caretaker";
   const requiredDocs = REQUIRED_DOCS_BY_ROLE[selectedRole];
+  const optionalDocs = OPTIONAL_DOCS_BY_ROLE[selectedRole];
+  const allDocs: VerificationDocType[] = [...requiredDocs, ...optionalDocs];
   const existingDocMap = new Map(initialDocs.map((d) => [d.doc_type, d]));
+
+  const hasCurrentSubmission =
+    initialDocs.length > 0 &&
+    !isExpired &&
+    profile.verification_status === "pending";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -77,12 +87,24 @@ export function PendingVerificationClient({
       if (!f) {
         toast({
           variant: "error",
-          title: "Missing document",
+          title: "Missing required document",
           description: `Please upload your ${DOC_LABELS[docType]} (JPEG or PDF).`,
         });
         return;
       }
       if (f.size > MAX_KYC_FILE_BYTES) {
+        toast({
+          variant: "error",
+          title: "File too large",
+          description: `${DOC_LABELS[docType]} must be 5 MB or smaller.`,
+        });
+        return;
+      }
+    }
+
+    for (const docType of optionalDocs) {
+      const f = files[docType];
+      if (f && f.size > MAX_KYC_FILE_BYTES) {
         toast({
           variant: "error",
           title: "File too large",
@@ -100,7 +122,7 @@ export function PendingVerificationClient({
         formData.append("dateOfBirth", dateOfBirth);
         formData.append("isAdultConfirmed", String(isAdultConfirmed));
       }
-      for (const docType of requiredDocs) {
+      for (const docType of allDocs) {
         const f = files[docType];
         if (f) formData.append(docType, f);
       }
@@ -127,10 +149,10 @@ export function PendingVerificationClient({
 
       toast({
         variant: "success",
-        title: "Documents submitted",
+        title: "Approval Pending",
         description:
           data.message ??
-          "Your documents are securely stored and awaiting Super Admin approval.",
+          "Latest documents uploaded. Previous documents removed.",
       });
       setFiles({});
       router.refresh();
@@ -153,10 +175,10 @@ export function PendingVerificationClient({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-widest text-[#7a3e22]">
-                Account Verification
+                Account Access Restricted
               </p>
               <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-[#3b2114]">
-                Upload Verification Documents
+                Approval Pending
               </h1>
               <p className="mt-1 text-xs text-[#6b4430]">
                 Signed in as{" "}
@@ -165,18 +187,20 @@ export function PendingVerificationClient({
             </div>
 
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d2bcae] bg-[#f7f2ea] px-3 py-1 text-[11px] font-semibold text-[#7a3e22]">
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {profile.verification_status === "rejected"
-                  ? "Action Needed"
-                  : initialDocs.length > 0
-                    ? "Pending Approval"
-                    : "Unverified"}
-              </span>
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Approval Pending</span>
             </span>
           </div>
 
-          {initialDocs.length > 0 ? (
+          <p className="mt-4 rounded-2xl border border-[#ebd9cb] bg-[#f7f2ea]/85 px-4 py-3 text-xs leading-relaxed text-[#5c3a28]">
+            {isExpired && profile.documents_submitted_at
+              ? "Your 7-day verification window has expired. Upload your latest documents below to request re-approval from the Super Admin."
+              : hasCurrentSubmission
+                ? "Your documents are uploaded and under review. You cannot access the portal until the Super Admin approves your account."
+                : "Upload your required verification documents below. You cannot access the portal until the Super Admin approves your account. Documents must be re-uploaded every 7 days."}
+          </p>
+
+          {initialDocs.length > 0 && !isExpired ? (
             <div className="mt-5 rounded-2xl border border-[#7a3e22]/25 bg-[#f7f2ea] p-4">
               <p className="flex items-center gap-2 text-xs font-semibold text-[#3b2114]">
                 <CheckCircle2
@@ -184,7 +208,13 @@ export function PendingVerificationClient({
                   aria-hidden="true"
                 />
                 <span>
-                  Documents on file (waiting for Super Admin review)
+                  Latest documents on file (submitted{" "}
+                  {profile.documents_submitted_at
+                    ? new Date(
+                        profile.documents_submitted_at
+                      ).toLocaleDateString("en-IN")
+                    : "recently"}
+                  )
                 </span>
               </p>
               <ul className="mt-2.5 space-y-1.5 text-xs text-[#5c3a28]">
@@ -216,7 +246,6 @@ export function PendingVerificationClient({
             onSubmit={handleSubmit}
             className="mt-6 space-y-5 border-t border-[#ebd9cb]/80 pt-5"
           >
-            {/* Role Selection */}
             <div>
               <label
                 htmlFor="requested-role"
@@ -239,7 +268,6 @@ export function PendingVerificationClient({
               </select>
             </div>
 
-            {/* 18+ Check for Runners & Caretakers */}
             {isStaffRole ? (
               <div className="space-y-3 rounded-2xl border border-[#ebd9cb] bg-[#f7f2ea]/80 p-4">
                 <div>
@@ -275,15 +303,15 @@ export function PendingVerificationClient({
               </div>
             ) : null}
 
-            {/* Required Documents */}
             <div className="space-y-3.5">
               <p className="text-xs font-semibold uppercase tracking-wider text-[#834b30]">
-                Required Documents (JPEG or PDF, max 5 MB each)
+                Verification Documents (JPEG or PDF, max 5 MB each)
               </p>
 
-              {requiredDocs.map((docType) => {
+              {allDocs.map((docType) => {
+                const isRequired = requiredDocs.includes(docType);
                 const picked = files[docType];
-                const existing = existingDocMap.get(docType);
+                const existing = !isExpired ? existingDocMap.get(docType) : null;
 
                 return (
                   <div
@@ -296,13 +324,16 @@ export function PendingVerificationClient({
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-[#3b2114]">
-                          {DOC_LABELS[docType]}
+                          {DOC_LABELS[docType]}{" "}
+                          <span className="text-xs font-medium text-[#834b30]">
+                            ({isRequired ? "Mandatory" : "Optional"})
+                          </span>
                         </p>
                         <p className="mt-0.5 truncate text-xs text-[#6b4430]">
                           {picked
                             ? `Selected: ${picked.name} (${(picked.size / 1024).toFixed(0)} KB)`
                             : existing
-                              ? `Uploaded: ${existing.file_name} (choose file to replace)`
+                              ? `On file: ${existing.file_name} (choose file to replace)`
                               : "Accepts .jpg, .jpeg, or .pdf"}
                         </p>
                       </div>
@@ -335,14 +366,12 @@ export function PendingVerificationClient({
             >
               {submitting
                 ? "Uploading securely..."
-                : initialDocs.length > 0
-                  ? "Re-submit Documents for Approval"
-                  : "Submit Documents for Approval"}
+                : "Upload & Request Approval"}
             </button>
 
             <p className="text-center text-[11px] text-[#6b4430]">
-              Documents are stored in a private encrypted bucket and are only
-              accessible to you and the Super Admin for verification.
+              Uploading new documents automatically deletes your previous files
+              from storage. Documents expire every 7 days.
             </p>
           </form>
         </div>

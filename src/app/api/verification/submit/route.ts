@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import {
+  DOC_LABELS,
   MAX_KYC_FILE_BYTES,
+  OPTIONAL_DOCS_BY_ROLE,
   REQUIRED_DOCS_BY_ROLE,
   detectAllowedFileType,
   isAtLeast18,
   isValidRequestedRole,
-  DOC_LABELS,
 } from "@/lib/security/kyc";
+import type { Profile, VerificationDocType } from "@/types/database";
 
 const BUCKET_NAME = "verification-documents";
 
@@ -65,21 +67,32 @@ export async function POST(request: Request) {
   }
 
   const requiredDocs = REQUIRED_DOCS_BY_ROLE[requestedRoleRaw];
+  const optionalDocs = OPTIONAL_DOCS_BY_ROLE[requestedRoleRaw];
+  const allPossibleDocs: VerificationDocType[] = [
+    ...requiredDocs,
+    ...optionalDocs,
+  ];
+
   const validatedUploads: Array<{
-    docType: (typeof requiredDocs)[number];
+    docType: VerificationDocType;
     bytes: Buffer;
     mime: "image/jpeg" | "application/pdf";
     ext: "jpg" | "pdf";
     originalName: string;
   }> = [];
 
-  for (const docType of requiredDocs) {
+  for (const docType of allPossibleDocs) {
+    const isRequired = requiredDocs.includes(docType);
     const entry = formData.get(docType);
+
     if (!(entry instanceof File) || entry.size === 0) {
-      return NextResponse.json(
-        { error: `Please upload your ${DOC_LABELS[docType]} (JPEG or PDF).` },
-        { status: 400 }
-      );
+      if (isRequired) {
+        return NextResponse.json(
+          { error: `Please upload your ${DOC_LABELS[docType]} (JPEG or PDF).` },
+          { status: 400 }
+        );
+      }
+      continue;
     }
 
     if (entry.size > MAX_KYC_FILE_BYTES) {
@@ -115,6 +128,23 @@ export async function POST(request: Request) {
   }
 
   const serviceClient = createServiceRoleClient();
+
+  // Remove all previous verification files & metadata as soon as new documents are submitted.
+  const { data: oldDocs } = await serviceClient
+    .from("verification_documents")
+    .select("storage_path")
+    .eq("user_id", user.id)
+    .returns<Array<{ storage_path: string }>>();
+
+  if (oldDocs && oldDocs.length > 0) {
+    const oldPaths = oldDocs.map((d) => d.storage_path);
+    await serviceClient.storage.from(BUCKET_NAME).remove(oldPaths);
+    await serviceClient
+      .from("verification_documents")
+      .delete()
+      .eq("user_id", user.id);
+  }
+
   const timestamp = Date.now();
 
   for (const item of validatedUploads) {
@@ -143,20 +173,17 @@ export async function POST(request: Request) {
 
     const { error: metaError } = await serviceClient
       .from("verification_documents")
-      .upsert(
-        {
-          user_id: user.id,
-          doc_type: item.docType,
-          storage_path: storagePath,
-          file_name: item.originalName,
-          mime_type: item.mime,
-          size_bytes: item.bytes.length,
-        },
-        { onConflict: "user_id,doc_type" }
-      );
+      .insert({
+        user_id: user.id,
+        doc_type: item.docType,
+        storage_path: storagePath,
+        file_name: item.originalName,
+        mime_type: item.mime,
+        size_bytes: item.bytes.length,
+      });
 
     if (metaError) {
-      console.error("[verification/submit] metadata upsert error", {
+      console.error("[verification/submit] metadata insert error", {
         docType: item.docType,
         message: metaError.message,
       });
@@ -167,13 +194,24 @@ export async function POST(request: Request) {
     }
   }
 
+  const { data: currentProfile } = await serviceClient
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .single<Pick<Profile, "role">>();
+
+  const nextRole =
+    currentProfile?.role === "super_admin" ? "super_admin" : "pending_staff";
+
   const { error: profileError } = await serviceClient
     .from("profiles")
     .update({
+      role: nextRole,
       requested_role: requestedRoleRaw,
       date_of_birth: isStaffRole ? dobRaw : null,
       is_adult_confirmed: isStaffRole ? isAdultConfirmed : false,
-      verification_status: "pending",
+      verification_status: nextRole === "super_admin" ? "approved" : "pending",
+      documents_submitted_at: new Date().toISOString(),
     })
     .eq("id", user.id);
 
@@ -189,7 +227,6 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     ok: true,
-    message:
-      "Documents submitted securely. Your account is now waiting for Super Admin approval.",
+    message: "Approval Pending — your documents have been submitted.",
   });
 }

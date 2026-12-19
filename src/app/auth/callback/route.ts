@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getRoleHomePath } from "@/lib/auth/require-role";
+import {
+  getRoleHomePath,
+  isAccountApprovedAndCurrent,
+} from "@/lib/auth/require-role";
 import { isValidRequestedRole } from "@/lib/security/kyc";
 import type { Profile } from "@/types/database";
 
@@ -61,13 +64,11 @@ export async function GET(request: Request) {
       if (user) {
         const { data: profile } = await supabase
           .from("profiles")
-          .select("role")
+          .select("*")
           .eq("id", user.id)
-          .single<Pick<Profile, "role">>();
+          .single<Profile>();
 
-        const userRole = profile?.role ?? "pending_staff";
-
-        if (userRole === "pending_staff") {
+        if (!profile || !isAccountApprovedAndCurrent(profile)) {
           const roleQuery = isValidRequestedRole(roleParam)
             ? `?role=${encodeURIComponent(roleParam)}`
             : "";
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
         const safeNext =
           nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
             ? nextParam
-            : getRoleHomePath(userRole);
+            : getRoleHomePath(profile.role);
 
         return NextResponse.redirect(`${origin}${safeNext}`);
       }

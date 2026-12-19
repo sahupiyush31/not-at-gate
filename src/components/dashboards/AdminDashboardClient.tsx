@@ -63,7 +63,12 @@ export function AdminDashboardClient({
   async function handleSetRole(
     userId: string,
     targetEmail: string,
-    newRole: "student" | "pending_staff" | "delivery_runner" | "caretaker"
+    newRole:
+      | "student"
+      | "pending_staff"
+      | "delivery_runner"
+      | "caretaker"
+      | "super_admin"
   ) {
     setBusyId(userId);
     try {
@@ -82,26 +87,34 @@ export function AdminDashboardClient({
         return;
       }
 
-      setStaff((prev) =>
-        prev.map((s) =>
-          s.id === userId
-            ? {
-                ...s,
-                role: newRole,
-                verification_status:
-                  newRole === "pending_staff" ? "rejected" : "approved",
-              }
-            : s
-        )
-      );
-      if (newRole === "pending_staff" || newRole === "student") {
+      if (newRole === "pending_staff") {
+        // Instantly remove revoked user from the dashboard list.
+        setStaff((prev) => prev.filter((s) => s.id !== userId));
         setAssignments((prev) => prev.filter((a) => a.user_id !== userId));
+      } else {
+        setStaff((prev) =>
+          prev.map((s) =>
+            s.id === userId
+              ? {
+                  ...s,
+                  role: newRole,
+                  verification_status: "approved",
+                }
+              : s
+          )
+        );
+        if (newRole === "student" || newRole === "super_admin") {
+          setAssignments((prev) => prev.filter((a) => a.user_id !== userId));
+        }
       }
 
       toast({
         variant: "success",
-        title: "Account updated",
-        description: `${targetEmail} is now ${newRole.replaceAll("_", " ")}.`,
+        title: newRole === "pending_staff" ? "User revoked" : "Account updated",
+        description:
+          newRole === "pending_staff"
+            ? `${targetEmail} was revoked and removed.`
+            : `${targetEmail} is now ${newRole.replaceAll("_", " ")}.`,
       });
 
       void fetch("/api/notifications", {
@@ -397,8 +410,23 @@ export function AdminDashboardClient({
                           type="button"
                           disabled={
                             busyId === member.id ||
-                            member.role === "pending_staff"
+                            member.role === "super_admin"
                           }
+                          onClick={() =>
+                            handleSetRole(
+                              member.id,
+                              member.email,
+                              "super_admin"
+                            )
+                          }
+                          className="min-h-[34px] rounded-lg border border-[#7a3e22]/50 bg-[#f7f2ea] px-2.5 py-1 text-xs font-semibold text-[#7a3e22] transition hover:bg-[#ebd9cb]/70 disabled:opacity-40"
+                        >
+                          Super Admin
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busyId === member.id}
                           onClick={() =>
                             handleSetRole(
                               member.id,

@@ -44,6 +44,7 @@ export interface Profile {
   date_of_birth?: string | null;
   is_adult_confirmed?: boolean;
   verification_status?: VerificationStatus;
+  documents_submitted_at?: string | null;
   created_at: string;
   updated_at: string;
 }

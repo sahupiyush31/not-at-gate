@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const {
   detectAllowedFileType,
   isAtLeast18,
+  isDocumentExpired,
   isValidRequestedRole,
 } = require("./kyc.ts");
 
@@ -33,6 +34,14 @@ describe("KYC verification helpers", () => {
     assert.equal(isAtLeast18("2008-12-20", ref), false);
     assert.equal(isAtLeast18("2000-01-01", ref), true);
     assert.equal(isAtLeast18("invalid", ref), false);
+  });
+
+  it("enforces 7-day document expiration", () => {
+    const ref = new Date("2026-12-19T12:00:00Z");
+    assert.equal(isDocumentExpired(null, ref), true);
+    assert.equal(isDocumentExpired("2026-12-13T12:00:00Z", ref), false);
+    assert.equal(isDocumentExpired("2026-12-12T12:00:00Z", ref), false);
+    assert.equal(isDocumentExpired("2026-12-12T11:59:59Z", ref), true);
   });
 
   it("validates requested roles", () => {

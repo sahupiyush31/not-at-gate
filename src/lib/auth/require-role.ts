@@ -1,7 +1,24 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { isDocumentExpired } from "@/lib/security/kyc";
 import type { Profile, UserRole } from "@/types/database";
+
+export function isAccountApprovedAndCurrent(profile: Profile): boolean {
+  if (profile.role === "super_admin") {
+    return true;
+  }
+  if (profile.role === "pending_staff") {
+    return false;
+  }
+  if (profile.verification_status !== "approved") {
+    return false;
+  }
+  if (isDocumentExpired(profile.documents_submitted_at)) {
+    return false;
+  }
+  return true;
+}
 
 export function getRoleHomePath(role: UserRole): string {
   switch (role) {
@@ -17,6 +34,13 @@ export function getRoleHomePath(role: UserRole): string {
     default:
       return "/pending";
   }
+}
+
+export function getProfileHomePath(profile: Profile): string {
+  if (!isAccountApprovedAndCurrent(profile)) {
+    return "/pending";
+  }
+  return getRoleHomePath(profile.role);
 }
 
 export async function getCurrentUserWithProfile(): Promise<{
@@ -68,6 +92,11 @@ export async function requireRole(allowedRoles: UserRole[]): Promise<{
   const session = await getCurrentUserWithProfile();
   if (!session) {
     redirect("/login");
+  }
+
+  // Strict approval + 7-day KYC gate for everyone except super_admin.
+  if (!isAccountApprovedAndCurrent(session.profile)) {
+    redirect("/pending");
   }
 
   if (!allowedRoles.includes(session.profile.role)) {

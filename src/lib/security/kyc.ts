@@ -1,14 +1,25 @@
 import type { RequestedRole, VerificationDocType } from "@/types/database";
 
 export const MAX_KYC_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const KYC_VALIDITY_DAYS = 7;
+export const KYC_VALIDITY_MS = KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000;
 
 export const REQUIRED_DOCS_BY_ROLE: Record<
   RequestedRole,
   VerificationDocType[]
 > = {
-  student: ["aadhaar", "fee_receipt", "id_card"],
+  student: ["id_card"],
   delivery_runner: ["pan", "aadhaar"],
   caretaker: ["pan", "aadhaar"],
+};
+
+export const OPTIONAL_DOCS_BY_ROLE: Record<
+  RequestedRole,
+  VerificationDocType[]
+> = {
+  student: ["fee_receipt", "aadhaar"],
+  delivery_runner: [],
+  caretaker: [],
 };
 
 export const DOC_LABELS: Record<VerificationDocType, string> = {
@@ -75,6 +86,19 @@ export function isAtLeast18(dobIso: string, now: Date = new Date()): boolean {
   if (monthDiff < 0) return false;
 
   return now.getUTCDate() >= d;
+}
+
+/**
+ * Returns true if documents were never submitted or are older than 7 days.
+ */
+export function isDocumentExpired(
+  submittedAt: string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!submittedAt) return true;
+  const ts = new Date(submittedAt).getTime();
+  if (Number.isNaN(ts)) return true;
+  return now.getTime() - ts > KYC_VALIDITY_MS;
 }
 
 export function isValidRequestedRole(value: string): value is RequestedRole {
