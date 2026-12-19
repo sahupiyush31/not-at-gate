@@ -51,3 +51,12 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Added `supabase/migrations/0005_kyc_verification_and_storage.sql` requiring all new sign-ups to start as `pending_staff`, creating `public.verification_documents` with strict RLS, and creating a private `verification-documents` Supabase Storage bucket (5 MB max, JPEG/PDF only).
 - Added `src/lib/security/kyc.ts` (magic-bytes validation for JPEG/PDF, 18+ age verification), `POST /api/verification/submit`, and `GET /api/verification/document` (60-second signed URLs for owner or `super_admin` only).
 - Updated `/pending` (`PendingVerificationClient.tsx`) for document uploads (Student: Aadhaar, Fee Receipt, ID Card; Runner/Caretaker: 18+ DOB check, PAN, Aadhaar) and `/staff` (`AdminDashboardClient.tsx`) so Super Admin sees and verifies all uploaded documents before approving Student, Runner, or Caretaker roles.
+
+### Phase 8 — Strict Approval Pending Gate, 7-Day KYC Renewal & Admin Polish
+- Fixed Render reverse-proxy OAuth redirect (`localhost:10000`) in `src/app/auth/callback/route.ts` using `NEXT_PUBLIC_SITE_URL` and `x-forwarded-host`/`x-forwarded-proto`.
+- Removed phone login from `/login` (Google & Outlook email OAuth only) and added **Login as a Super Admin**.
+- Updated mandatory/optional KYC rules (`src/lib/security/kyc.ts`): Students require ID Card (Fee Receipt & Aadhaar optional); Runners/Caretakers require both PAN & Aadhaar + 18+ DOB.
+- Added 7-day document expiration (`KYC_VALIDITY_DAYS = 7`) and automatic deletion of old Storage files & metadata rows in `POST /api/verification/submit`.
+- Enforced strict **Approval Pending** gating in `src/lib/auth/require-role.ts`, `src/app/pending/page.tsx`, and `src/app/page.tsx` so no unapproved or expired non-admin user can access the portal.
+- Added `supabase/migrations/0006_kyc_7day_and_super_admin.sql` and updated `AdminDashboardClient.tsx` with one-click **Approve**, **Super Admin** role assignment, and instant list removal on **Revoke**.
+- Updated `PRD.md`, `ARCHITECTURE.md`, `README.md`, and `MEMORY.md`.

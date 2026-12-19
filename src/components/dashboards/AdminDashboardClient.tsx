@@ -362,6 +362,30 @@ export function AdminDashboardClient({
                       </div>
 
                       <div className="flex flex-wrap gap-1.5">
+                        {member.role === "pending_staff" ||
+                        member.verification_status !== "approved" ? (
+                          <button
+                            type="button"
+                            disabled={busyId === member.id}
+                            onClick={() =>
+                              handleSetRole(
+                                member.id,
+                                member.email,
+                                member.requested_role ??
+                                  (member.role === "pending_staff"
+                                    ? "student"
+                                    : (member.role as
+                                        | "student"
+                                        | "delivery_runner"
+                                        | "caretaker"))
+                              )
+                            }
+                            className="min-h-[34px] rounded-lg bg-[#7a3e22] px-3 py-1 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-40"
+                          >
+                            Approve
+                          </button>
+                        ) : null}
+
                         <button
                           type="button"
                           disabled={
