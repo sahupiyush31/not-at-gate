@@ -2,15 +2,18 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ExternalLink, FileText } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/AppShell";
 import { useToast } from "@/components/ui/ToastProvider";
+import { DOC_LABELS, ROLE_DISPLAY_NAMES } from "@/lib/security/kyc";
 import type {
   AdminSystemHealth,
   Hostel,
   HostelStaffAssignment,
   Profile,
   UserRole,
+  VerificationDocument,
 } from "@/types/database";
 
 interface AdminDashboardClientProps {
@@ -19,6 +22,7 @@ interface AdminDashboardClientProps {
   initialStaff: Profile[];
   initialHostels: Hostel[];
   initialAssignments: HostelStaffAssignment[];
+  initialDocuments: VerificationDocument[];
   initialHealth: AdminSystemHealth;
 }
 
@@ -28,6 +32,7 @@ export function AdminDashboardClient({
   initialStaff,
   initialHostels,
   initialAssignments,
+  initialDocuments,
   initialHealth,
 }: AdminDashboardClientProps) {
   const router = useRouter();
@@ -48,10 +53,17 @@ export function AdminDashboardClient({
     Record<string, string>
   >({});
 
+  const docsByUser = new Map<string, VerificationDocument[]>();
+  for (const doc of initialDocuments) {
+    const list = docsByUser.get(doc.user_id) ?? [];
+    list.push(doc);
+    docsByUser.set(doc.user_id, list);
+  }
+
   async function handleSetRole(
     userId: string,
     targetEmail: string,
-    newRole: "pending_staff" | "delivery_runner" | "caretaker"
+    newRole: "student" | "pending_staff" | "delivery_runner" | "caretaker"
   ) {
     setBusyId(userId);
     try {
@@ -71,15 +83,24 @@ export function AdminDashboardClient({
       }
 
       setStaff((prev) =>
-        prev.map((s) => (s.id === userId ? { ...s, role: newRole } : s))
+        prev.map((s) =>
+          s.id === userId
+            ? {
+                ...s,
+                role: newRole,
+                verification_status:
+                  newRole === "pending_staff" ? "rejected" : "approved",
+              }
+            : s
+        )
       );
-      if (newRole === "pending_staff") {
+      if (newRole === "pending_staff" || newRole === "student") {
         setAssignments((prev) => prev.filter((a) => a.user_id !== userId));
       }
 
       toast({
         variant: "success",
-        title: "Staff role updated",
+        title: "Account updated",
         description: `${targetEmail} is now ${newRole.replaceAll("_", " ")}.`,
       });
 
@@ -228,16 +249,16 @@ export function AdminDashboardClient({
             Super Admin
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#3b2114] sm:text-3xl">
-            Staff &amp; Hostel Operations
+            Verification, Staff &amp; Hostels
           </h1>
           <p className="mt-1 text-sm text-[#6b4430]">
-            Approve staff accounts, bind them to hostel buildings, and monitor
-            aggregate health.
+            Review uploaded KYC documents, approve accounts, assign staff to
+            hostels, and monitor aggregate health.
           </p>
         </div>
 
         <p className="text-xs text-[#834b30]">
-          Privacy boundary active: recipient parcel rows hidden
+          Private signed URLs expire in 60 seconds
         </p>
       </div>
 
@@ -262,33 +283,34 @@ export function AdminDashboardClient({
           </p>
         </div>
         <div className="liquid-glass rounded-2xl p-4">
-          <p className="text-xs text-[#834b30]">Urgent Open</p>
+          <p className="text-xs text-[#834b30]">Pending Approvals</p>
           <p className="mt-1 font-mono text-2xl font-bold text-[#b42318]">
-            {initialHealth.urgent_open_parcels}
+            {staff.filter((s) => s.role === "pending_staff").length}
           </p>
         </div>
       </div>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-12">
-        {/* Staff Approval & Assignment */}
+        {/* Accounts & KYC Review */}
         <section className="liquid-glass rounded-3xl p-6 lg:col-span-8">
           <div className="border-b border-[#ebd9cb] pb-3">
             <h2 className="text-base font-bold text-[#3b2114]">
-              Staff Accounts ({staff.length})
+              User Approvals &amp; Documents ({staff.length})
             </h2>
           </div>
 
           <div className="divide-y divide-[#ebd9cb] border-b border-[#ebd9cb]">
             {staff.length === 0 ? (
               <p className="py-8 text-center text-sm text-[#6b4430]">
-                No staff accounts registered yet.
+                No user accounts registered yet.
               </p>
             ) : (
               staff.map((member) => {
                 const memberAssignments = assignments.filter(
                   (a) => a.user_id === member.id
                 );
-                const isApproved =
+                const memberDocs = docsByUser.get(member.id) ?? [];
+                const isHostelStaff =
                   member.role === "delivery_runner" ||
                   member.role === "caretaker";
 
@@ -300,14 +322,46 @@ export function AdminDashboardClient({
                           {member.email}
                         </p>
                         <p className="mt-0.5 text-xs text-[#6b4430]">
-                          Role:{" "}
+                          Current role:{" "}
                           <span className="font-semibold text-[#7a3e22]">
                             {member.role}
                           </span>
+                          {member.requested_role ? (
+                            <>
+                              {" "}
+                              &bull; Applied as:{" "}
+                              <span className="font-semibold text-[#3b2114]">
+                                {ROLE_DISPLAY_NAMES[member.requested_role]}
+                              </span>
+                            </>
+                          ) : null}
+                          {member.date_of_birth ? (
+                            <>
+                              {" "}
+                              &bull; DOB:{" "}
+                              <span className="font-medium text-[#3b2114]">
+                                {member.date_of_birth}
+                              </span>
+                              {member.is_adult_confirmed ? " (18+ verified)" : ""}
+                            </>
+                          ) : null}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={
+                            busyId === member.id || member.role === "student"
+                          }
+                          onClick={() =>
+                            handleSetRole(member.id, member.email, "student")
+                          }
+                          className="min-h-[34px] rounded-lg border border-[#d2bcae] px-2.5 py-1 text-xs font-medium text-[#7a3e22] transition hover:bg-[#f7f2ea] disabled:opacity-40"
+                        >
+                          Student
+                        </button>
+
                         <button
                           type="button"
                           disabled={
@@ -321,7 +375,7 @@ export function AdminDashboardClient({
                               "delivery_runner"
                             )
                           }
-                          className="min-h-[36px] rounded-lg border border-[#d2bcae] px-3 py-1.5 text-xs font-medium text-[#7a3e22] transition hover:bg-[#f7f2ea] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
+                          className="min-h-[34px] rounded-lg border border-[#d2bcae] px-2.5 py-1 text-xs font-medium text-[#7a3e22] transition hover:bg-[#f7f2ea] disabled:opacity-40"
                         >
                           Runner
                         </button>
@@ -334,7 +388,7 @@ export function AdminDashboardClient({
                           onClick={() =>
                             handleSetRole(member.id, member.email, "caretaker")
                           }
-                          className="min-h-[36px] rounded-lg border border-[#d2bcae] px-3 py-1.5 text-xs font-medium text-[#7a3e22] transition hover:bg-[#f7f2ea] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
+                          className="min-h-[34px] rounded-lg border border-[#d2bcae] px-2.5 py-1 text-xs font-medium text-[#7a3e22] transition hover:bg-[#f7f2ea] disabled:opacity-40"
                         >
                           Caretaker
                         </button>
@@ -352,15 +406,49 @@ export function AdminDashboardClient({
                               "pending_staff"
                             )
                           }
-                          className="min-h-[36px] rounded-lg border border-[#b42318]/40 px-3 py-1.5 text-xs font-medium text-[#b42318] transition hover:bg-[#fef3f2] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b42318]"
+                          className="min-h-[34px] rounded-lg border border-[#b42318]/40 px-2.5 py-1 text-xs font-medium text-[#b42318] transition hover:bg-[#fef3f2] disabled:opacity-40"
                         >
                           Revoke
                         </button>
                       </div>
                     </div>
 
-                    {isApproved ? (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    {/* Uploaded KYC Documents */}
+                    <div className="mt-3 rounded-xl border border-[#ebd9cb] bg-[#f7f2ea]/70 p-3">
+                      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#834b30]">
+                        Uploaded Documents ({memberDocs.length})
+                      </p>
+                      {memberDocs.length === 0 ? (
+                        <p className="text-xs text-[#6b4430]">
+                          No documents uploaded yet.
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {memberDocs.map((doc) => (
+                            <a
+                              key={doc.id}
+                              href={`/api/verification/document?path=${encodeURIComponent(doc.storage_path)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#d2bcae] bg-[#fdfbf3] px-2.5 py-1.5 text-xs font-medium text-[#7a3e22] transition hover:border-[#7a3e22]"
+                            >
+                              <FileText
+                                className="h-3.5 w-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>{DOC_LABELS[doc.doc_type]}</span>
+                              <ExternalLink
+                                className="h-3 w-3 shrink-0"
+                                aria-hidden="true"
+                              />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {isHostelStaff ? (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap gap-2">
                           {memberAssignments.length === 0 ? (
                             <span className="text-xs text-[#834b30]">
@@ -407,7 +495,7 @@ export function AdminDashboardClient({
                               busyId === member.id || hostels.length === 0
                             }
                             onClick={() => handleAssignHostel(member)}
-                            className="min-h-[36px] rounded-lg bg-[#7a3e22] px-3.5 py-1.5 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
+                            className="min-h-[36px] rounded-lg bg-[#7a3e22] px-3.5 py-1.5 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-40"
                           >
                             Assign
                           </button>
@@ -486,7 +574,7 @@ export function AdminDashboardClient({
             <button
               type="submit"
               disabled={creatingHostel}
-              className="flex min-h-[42px] w-full items-center justify-center rounded-lg bg-[#7a3e22] px-4 py-2.5 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
+              className="flex min-h-[42px] w-full items-center justify-center rounded-lg bg-[#7a3e22] px-4 py-2.5 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-50"
             >
               {creatingHostel ? "Adding..." : "Add Hostel Hub"}
             </button>

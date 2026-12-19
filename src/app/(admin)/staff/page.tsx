@@ -1,36 +1,37 @@
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth/require-role";
-
-export const metadata: Metadata = {
-  title: "Admin Staff & Hostels — Not At Gate",
-  description:
-    "Approve caretakers and delivery runners, manage hostel hubs, and monitor system health.",
-};
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { AdminDashboardClient } from "@/components/dashboards/AdminDashboardClient";
 import type {
   AdminSystemHealth,
   Hostel,
   HostelStaffAssignment,
   Profile,
+  VerificationDocument,
 } from "@/types/database";
+
+export const metadata: Metadata = {
+  title: "Admin Verification & Hostels — Not At Gate",
+  description:
+    "Review uploaded KYC documents, approve students, runners, and caretakers, and manage hostel hubs.",
+};
 
 export default async function SuperAdminStaffPage() {
   const { email, profile } = await requireRole(["super_admin"]);
   const supabase = await createClient();
+  const serviceClient = createServiceRoleClient();
 
-  // Super admin queries ONLY staff profiles, hostels, assignments, and
-  // aggregate system health. Never queries parcels, secrets, or student timelines.
   const [
-    { data: staffProfiles, error: staffError },
+    { data: accountProfiles, error: staffError },
     { data: hostels, error: hostelsError },
     { data: assignments, error: assignmentsError },
     { data: healthRows, error: healthError },
+    { data: verificationDocs, error: docsError },
   ] = await Promise.all([
-    supabase
+    serviceClient
       .from("profiles")
       .select("*")
-      .in("role", ["pending_staff", "delivery_runner", "caretaker"])
+      .in("role", ["pending_staff", "student", "delivery_runner", "caretaker"])
       .order("created_at", { ascending: false })
       .returns<Profile[]>(),
     supabase
@@ -43,14 +44,20 @@ export default async function SuperAdminStaffPage() {
       .select("*")
       .returns<HostelStaffAssignment[]>(),
     supabase.rpc("admin_system_health"),
+    serviceClient
+      .from("verification_documents")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .returns<VerificationDocument[]>(),
   ]);
 
-  if (staffError || hostelsError || assignmentsError || healthError) {
+  if (staffError || hostelsError || assignmentsError || healthError || docsError) {
     console.error("[SuperAdminStaffPage] query error", {
       staffError: staffError?.message,
       hostelsError: hostelsError?.message,
       assignmentsError: assignmentsError?.message,
       healthError: healthError?.message,
+      docsError: docsError?.message,
     });
   }
 
@@ -62,9 +69,10 @@ export default async function SuperAdminStaffPage() {
     <AdminDashboardClient
       email={email}
       role={profile.role}
-      initialStaff={staffProfiles ?? []}
+      initialStaff={accountProfiles ?? []}
       initialHostels={hostels ?? []}
       initialAssignments={assignments ?? []}
+      initialDocuments={verificationDocs ?? []}
       initialHealth={
         healthList[0] ?? {
           active_hostels: 0,

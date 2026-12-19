@@ -43,3 +43,11 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Reduced latency/ping by skipping Supabase Auth network calls on unauthenticated requests in `src/middleware.ts` and `src/lib/auth/require-role.ts`, adding `unstable_cache` for active hostels (`src/lib/data/hostels.ts`), and setting static asset cache headers in `next.config.ts`.
 - Removed the top-right `Live` status badge from `AppShell.tsx` and replaced the frosted-glass Cookie Preferences modal in `ConsentBanner.tsx` with a solid, clear `#fdfbf3` dialog.
 - Pinned Node.js `>=26.15.1` in `package.json`, `.node-version`, and `.nvmrc`.
+
+### Phase 7 — Google/Outlook + Mobile Auth, Role Selection & Secure KYC Documents
+- Removed OTP/password login flow and `src/app/api/auth/password-step/route.ts`.
+- Rebuilt `/login` (`src/app/(auth)/login/page.tsx`) with 3 explicit role choices (**Login as a Student**, **Login as a Delivery Runner**, **Login as a Warehouse Caretaker**), Google & Outlook (`azure`) OAuth sign-in, and passwordless mobile number sign-in for students without a student email ID.
+- Added `/auth/confirmed` (`src/app/auth/confirmed/page.tsx`) displaying **"Email confirmed. You can login now"** and updated `/auth/callback/route.ts` to route confirmation links there instead of auto-redirecting to the landing page.
+- Added `supabase/migrations/0005_kyc_verification_and_storage.sql` requiring all new sign-ups to start as `pending_staff`, creating `public.verification_documents` with strict RLS, and creating a private `verification-documents` Supabase Storage bucket (5 MB max, JPEG/PDF only).
+- Added `src/lib/security/kyc.ts` (magic-bytes validation for JPEG/PDF, 18+ age verification), `POST /api/verification/submit`, and `GET /api/verification/document` (60-second signed URLs for owner or `super_admin` only).
+- Updated `/pending` (`PendingVerificationClient.tsx`) for document uploads (Student: Aadhaar, Fee Receipt, ID Card; Runner/Caretaker: 18+ DOB check, PAN, Aadhaar) and `/staff` (`AdminDashboardClient.tsx`) so Super Admin sees and verifies all uploaded documents before approving Student, Runner, or Caretaker roles.

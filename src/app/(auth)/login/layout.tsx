@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Sign In — Not At Gate",
   description:
-    "Passwordless email sign-in for residents, hostel caretakers, and delivery runners.",
+    "Sign in to Not At Gate as a Student, Delivery Runner, or Warehouse Caretaker using Google, Outlook, or mobile number.",
 };
 
 export default function LoginLayout({

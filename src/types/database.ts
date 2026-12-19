@@ -5,6 +5,16 @@ export type UserRole =
   | "caretaker"
   | "super_admin";
 
+export type RequestedRole = "student" | "delivery_runner" | "caretaker";
+
+export type VerificationDocType =
+  | "aadhaar"
+  | "fee_receipt"
+  | "id_card"
+  | "pan";
+
+export type VerificationStatus = "pending" | "approved" | "rejected";
+
 export type ParcelStatus =
   | "received"
   | "ready_for_dispatch"
@@ -30,8 +40,23 @@ export interface Profile {
   email: string;
   display_name: string | null;
   role: UserRole;
+  requested_role?: RequestedRole | null;
+  date_of_birth?: string | null;
+  is_adult_confirmed?: boolean;
+  verification_status?: VerificationStatus;
   created_at: string;
   updated_at: string;
+}
+
+export interface VerificationDocument {
+  id: string;
+  user_id: string;
+  doc_type: VerificationDocType;
+  storage_path: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
 }
 
 export interface Hostel {
