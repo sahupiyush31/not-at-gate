@@ -4,8 +4,34 @@ import { getRoleHomePath } from "@/lib/auth/require-role";
 import { isValidRequestedRole } from "@/lib/security/kyc";
 import type { Profile } from "@/types/database";
 
+function getPublicOrigin(request: Request): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (configured && !configured.includes("localhost")) {
+    return configured.replace(/\/+$/, "");
+  }
+
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  const forwardedProto =
+    request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+
+  if (forwardedHost && !forwardedHost.startsWith("localhost")) {
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+
+  const host = request.headers.get("host")?.trim();
+  if (host && !host.startsWith("localhost")) {
+    return `${forwardedProto}://${host}`;
+  }
+
+  return new URL(request.url).origin;
+}
+
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
+  const origin = getPublicOrigin(request);
   const code = searchParams.get("code");
   const nextParam = searchParams.get("next");
   const typeParam = searchParams.get("type");

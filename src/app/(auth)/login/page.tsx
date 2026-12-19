@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Phone } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { useToast } from "@/components/ui/ToastProvider";
 import type { RequestedRole } from "@/types/database";
 
+type LoginOptionId = RequestedRole | "super_admin";
+
 const ROLE_OPTIONS: Array<{
-  id: RequestedRole;
+  id: LoginOptionId;
   title: string;
   subtitle: string;
   docsNote: string;
@@ -37,6 +39,13 @@ const ROLE_OPTIONS: Array<{
     docsNote:
       "Must be 18+. Registration requires PAN Card and Aadhaar Card (JPEG/PDF) + Super Admin approval.",
   },
+  {
+    id: "super_admin",
+    title: "Login as a Super Admin",
+    subtitle: "Review KYC documents, approve roles, and manage hostel hubs.",
+    docsNote:
+      "Restricted to authorized Super Admin email accounts. Non-admin accounts cannot access the admin console.",
+  },
 ];
 
 function LoginContent() {
@@ -46,9 +55,7 @@ function LoginContent() {
   const confirmed = searchParams.get("confirmed") === "true";
   const authError = searchParams.get("error");
 
-  const [selectedRole, setSelectedRole] = useState<RequestedRole | null>(null);
-  const [phone, setPhone] = useState("");
-  const [showPhoneForm, setShowPhoneForm] = useState(false);
+  const [selectedRole, setSelectedRole] = useState<LoginOptionId | null>(null);
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
 
   const activeRoleOption = ROLE_OPTIONS.find((r) => r.id === selectedRole);
@@ -58,16 +65,22 @@ function LoginContent() {
     setLoadingProvider(provider);
     try {
       const supabase = createClient();
-      const siteUrl =
-        process.env.NEXT_PUBLIC_SITE_URL ?? window.location.origin;
+      const siteUrl = window.location.origin;
 
-      // Remember chosen role for post-OAuth verification step.
-      document.cookie = `nag_requested_role=${selectedRole}; path=/; max-age=1800; SameSite=Lax`;
+      if (selectedRole !== "super_admin") {
+        document.cookie = `nag_requested_role=${selectedRole}; path=/; max-age=1800; SameSite=Lax`;
+      } else {
+        document.cookie =
+          "nag_requested_role=; path=/; max-age=0; SameSite=Lax";
+      }
+
+      const roleQuery =
+        selectedRole !== "super_admin" ? `?role=${selectedRole}` : "";
 
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${siteUrl}/auth/callback?role=${selectedRole}`,
+          redirectTo: `${siteUrl}/auth/callback${roleQuery}`,
           scopes: provider === "azure" ? "email" : undefined,
         },
       });
@@ -88,57 +101,6 @@ function LoginContent() {
         title: "Sign-in error",
         description:
           err instanceof Error ? err.message : "Unable to start sign-in",
-      });
-    } finally {
-      setLoadingProvider(null);
-    }
-  }
-
-  async function handleMobileSignIn(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedRole) return;
-
-    const cleanedPhone = phone.replace(/[\s()-]/g, "");
-    if (!/^\+\d{8,15}$/.test(cleanedPhone)) {
-      toast({
-        variant: "error",
-        title: "Invalid mobile number",
-        description: "Include country code, e.g. +919876543210.",
-      });
-      return;
-    }
-
-    setLoadingProvider("phone");
-    try {
-      const supabase = createClient();
-      document.cookie = `nag_requested_role=${selectedRole}; path=/; max-age=1800; SameSite=Lax`;
-
-      const { error } = await supabase.auth.signInWithOtp({
-        phone: cleanedPhone,
-        options: { shouldCreateUser: true },
-      });
-
-      if (error) {
-        toast({
-          variant: "error",
-          title: "Mobile sign-in unavailable",
-          description: error.message,
-        });
-        return;
-      }
-
-      toast({
-        variant: "success",
-        title: "Verification sent",
-        description:
-          "Check your mobile number to finish signing in without a password.",
-      });
-    } catch (err) {
-      toast({
-        variant: "error",
-        title: "Mobile sign-in error",
-        description:
-          err instanceof Error ? err.message : "Unable to send mobile sign-in",
       });
     } finally {
       setLoadingProvider(null);
@@ -173,7 +135,7 @@ function LoginContent() {
         </h1>
         <p className="mt-1.5 text-sm text-[#6b4430]">
           {selectedRole
-            ? "Continue with Google, Outlook, or your mobile number. No password needed."
+            ? "Continue with your Google or Outlook email account."
             : "Select your account type to continue."}
         </p>
 
@@ -183,10 +145,7 @@ function LoginContent() {
               <button
                 key={option.id}
                 type="button"
-                onClick={() => {
-                  setSelectedRole(option.id);
-                  setShowPhoneForm(false);
-                }}
+                onClick={() => setSelectedRole(option.id)}
                 className="liquid-glass-subtle block w-full rounded-2xl p-4 text-left transition hover:border-[#7a3e22]/50 hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
               >
                 <span className="block text-sm font-bold text-[#3b2114]">
@@ -232,58 +191,9 @@ function LoginContent() {
               </span>
             </button>
 
-            {/* Mobile number option (primarily for students without student email IDs) */}
-            {selectedRole === "student" ? (
-              <div className="pt-2">
-                {!showPhoneForm ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowPhoneForm(true)}
-                    className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-full border border-[#d2bcae] px-4 py-2 text-xs font-semibold text-[#7a3e22] transition hover:bg-[#f7f2ea]"
-                  >
-                    <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>No student email? Use mobile number</span>
-                  </button>
-                ) : (
-                  <form
-                    onSubmit={handleMobileSignIn}
-                    className="space-y-2.5 rounded-2xl border border-[#ebd9cb] bg-[#f7f2ea]/80 p-4"
-                  >
-                    <label
-                      htmlFor="mobile-number"
-                      className="block text-xs font-semibold text-[#3b2114]"
-                    >
-                      Mobile Number (with country code)
-                    </label>
-                    <input
-                      id="mobile-number"
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+919876543210"
-                      className="liquid-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-[#3b2114] placeholder:text-[#834b30]/70 focus:border-[#7a3e22] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={loadingProvider !== null}
-                      className="min-h-[42px] w-full rounded-full bg-[#7a3e22] px-4 py-2 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-50"
-                    >
-                      {loadingProvider === "phone"
-                        ? "Sending..."
-                        : "Continue with Mobile Number"}
-                    </button>
-                  </form>
-                )}
-              </div>
-            ) : null}
-
             <button
               type="button"
-              onClick={() => {
-                setSelectedRole(null);
-                setShowPhoneForm(false);
-              }}
+              onClick={() => setSelectedRole(null)}
               className="w-full pt-2 text-center text-xs font-medium text-[#7a3e22] underline underline-offset-2 hover:text-[#5c2d17]"
             >
               Choose a different role
