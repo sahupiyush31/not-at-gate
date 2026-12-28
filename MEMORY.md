@@ -76,3 +76,12 @@ This file tracks all major architectural, database, security, legal, and UI chan
   - Fixed `/api/verification/submit` to upload new files atomically (rollback on error) and delete old files only after new uploads and metadata writes succeed, plus rate limiting.
 - Added sliding-window rate limiter (`src/lib/security/rate-limit.ts` + `rate-limit.test.mjs`) and HTTP security headers in `next.config.ts` (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Strict-Transport-Security`, `Permissions-Policy` with `microphone=(self)`).
 - Added `SECURITY.md` and updated `README.md`, `ARCHITECTURE.md`, `PRD.md`, and `MEMORY.md`.
+
+### Phase 10 — Gatey Voice AI Integration (Self-Hosted Voqalize)
+- Minted Voqalize Cortex credentials for **Gatey** (`06b3171e-034f-7ab4-8000-f9fe4c8c00e4`, org `hq8OZfCR`) and stored the server-only secret strictly in `.env.local` (never committed).
+- Installed `@pipecat-ai/client-js` and `@voqalize/client-transport@0.5.0`.
+- Added authenticated Next.js routes:
+  - `POST /api/voqalize/connect` — verifies Supabase session and `isAccountApprovedAndCurrent`, passes only opaque server-derived `init` (`user_id`, `role`, `approved`, `preferred_language`), enforces `record: false`, and relays `sessions.connect`.
+  - `POST /api/voqalize/language` — persists `en-IN` / `kn-IN` language preference to `public.profiles.preferred_language` for the signed-in user.
+- Added `GateyVoiceWidget` (`src/components/voice/GateyVoiceWidget.tsx`) to `AppShell.tsx` with English/Kannada toggle, mic mute/unmute, call health hints, and voice privacy notice.
+- Added self-hosted Python brain service in `gatey-brain/` (`brain.py`, `requirements.txt`, `.env.example`, `.gitignore`, `README.md`) with fixed English & Kannada greetings, spoken-digit redaction (EN/KN), strict security prompt, and Cortex relay support.
