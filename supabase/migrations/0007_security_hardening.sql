@@ -5,8 +5,17 @@
 -- 4. Add preferred_language column for multilingual Gatey support (en-IN, kn-IN).
 
 -- -------------------------------------------------------------------
--- 1. USER LANGUAGE PREFERENCE (for Gatey voice assistant)
+-- 1. ENSURE REQUIRED COLUMNS EXIST (safe if 0006 was skipped)
 -- -------------------------------------------------------------------
+alter table public.profiles
+  add column if not exists documents_submitted_at timestamptz;
+
+update public.profiles
+   set documents_submitted_at = coalesce(documents_submitted_at, updated_at, now())
+ where verification_status = 'approved'
+   and documents_submitted_at is null;
+
+-- User language preference for Gatey voice assistant
 alter table public.profiles
   add column if not exists preferred_language text not null default 'en-IN'
     check (preferred_language in ('en-IN', 'kn-IN'));
