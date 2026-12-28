@@ -5,7 +5,6 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { SiteFooter } from "@/components/layout/SiteFooter";
-import { GateyVoiceWidget } from "@/components/voice/GateyVoiceWidget";
 import type { UserRole } from "@/types/database";
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -82,7 +81,6 @@ export function AppShell({
       </main>
 
       <SiteFooter />
-      <GateyVoiceWidget />
     </div>
   );
 }

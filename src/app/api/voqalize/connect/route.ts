@@ -6,7 +6,15 @@ import type { Profile } from "@/types/database";
 
 const VOQALIZE_SIGNAL_URL = "https://signal.voqalize.com/api/v1/sessions.connect";
 
-export async function POST() {
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0]?.trim() || "unknown";
+  }
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+export async function POST(request: Request) {
   const secretKey = process.env.VOQALIZE_SECRET_KEY;
   const agentId = process.env.VOQALIZE_AGENT_ID;
 
@@ -17,40 +25,46 @@ export async function POST() {
     );
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  let userId: string | null = null;
+  let effectiveRole = "guest";
+  let isApproved = false;
+  let preferredLanguage: "en-IN" | "kn-IN" = "en-IN";
 
-  if (authError || !user) {
-    return NextResponse.json(
-      { error: "Please sign in first to talk to Gatey." },
-      { status: 401 }
-    );
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (user) {
+      userId = user.id;
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", user.id)
+        .single<Profile>();
+
+      isApproved = profile ? isAccountApprovedAndCurrent(profile) : false;
+      effectiveRole = profile && isApproved ? profile.role : "pending_staff";
+      preferredLanguage =
+        profile?.preferred_language === "kn-IN" ? "kn-IN" : "en-IN";
+    }
+  } catch {
+    // Proceed as unauthenticated guest on public landing page.
   }
 
-  const rl = checkRateLimit(`voqalize-connect:${user.id}`, 10, 60_000);
+  // Strict rate limit: per-user when signed in, per-IP for landing page guests.
+  const rateKey = userId
+    ? `voqalize-connect:user:${userId}`
+    : `voqalize-connect:ip:${getClientIp(request)}`;
+  const rateMax = userId ? 10 : 5;
+  const rl = checkRateLimit(rateKey, rateMax, 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "Too many voice session requests. Please wait a moment." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
     );
   }
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single<Profile>();
-
-  // Only pass opaque identifiers derived strictly from the server-verified session.
-  // Never pass email, phone, name, PINs, or client-supplied user IDs.
-  const isApproved = profile ? isAccountApprovedAndCurrent(profile) : false;
-  const effectiveRole =
-    profile && isApproved ? profile.role : "pending_staff";
-  const preferredLanguage =
-    profile?.preferred_language === "kn-IN" ? "kn-IN" : "en-IN";
 
   try {
     const res = await fetch(VOQALIZE_SIGNAL_URL, {
@@ -62,7 +76,7 @@ export async function POST() {
       body: JSON.stringify({
         agent_id: agentId,
         init: {
-          user_id: user.id,
+          user_id: userId,
           role: effectiveRole,
           approved: isApproved,
           preferred_language: preferredLanguage,

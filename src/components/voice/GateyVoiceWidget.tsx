@@ -1,15 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, PhoneOff, Sparkles, X } from "lucide-react";
+import { GripHorizontal, Mic, MicOff, PhoneOff, Sparkles, X } from "lucide-react";
 import { PipecatClient } from "@pipecat-ai/client-js";
 import {
   VoqalizeMediaManager,
   createVoqalizeTransport,
 } from "@voqalize/client-transport";
+import { listCharacters } from "@voqalize/avatar";
+import { Avatar } from "@voqalize/avatar/react";
 
 type CallState = "idle" | "connecting" | "connected" | "error";
 type Lang = "en-IN" | "kn-IN";
+
+interface Position {
+  x: number;
+  y: number;
+}
+
+const STORAGE_KEY = "nag_gatey_pos";
+const CHARACTER = "priya";
+const WIDGET_BTN_SIZE = 60;
+const MARGIN = 16;
 
 interface ConnectParams {
   webrtc_request_params?: {
@@ -30,6 +42,16 @@ function withRealHeaders(params: ConnectParams) {
   };
 }
 
+function clampPosition(pos: Position): Position {
+  if (typeof window === "undefined") return pos;
+  const maxX = Math.max(MARGIN, window.innerWidth - WIDGET_BTN_SIZE - MARGIN);
+  const maxY = Math.max(MARGIN, window.innerHeight - WIDGET_BTN_SIZE - MARGIN);
+  return {
+    x: Math.min(Math.max(MARGIN, pos.x), maxX),
+    y: Math.min(Math.max(MARGIN, pos.y), maxY),
+  };
+}
+
 export function GateyVoiceWidget({
   initialLanguage = "en-IN",
 }: {
@@ -41,10 +63,77 @@ export function GateyVoiceWidget({
   const [language, setLanguage] = useState<Lang>(initialLanguage);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [healthHint, setHealthHint] = useState<string | null>(null);
+  const [priyaStill, setPriyaStill] = useState<string | null>(null);
+  const [liveClient, setLiveClient] = useState<PipecatClient | null>(null);
+  const [pos, setPos] = useState<Position | null>(null);
 
   const clientRef = useRef<PipecatClient | null>(null);
   const mediaStopRef = useRef<(() => void) | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
 
+  // Load Priya's official portrait directly from Voqalize CDN.
+  useEffect(() => {
+    let active = true;
+    listCharacters()
+      .then((roster) => {
+        if (!active) return;
+        const priya = roster.find(
+          (c) => c.name.toLowerCase() === CHARACTER
+        );
+        if (priya?.still) {
+          setPriyaStill(priya.still);
+        }
+      })
+      .catch(() => {
+        // Fallback icon remains visible if CDN is unreachable.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Initialize & persist draggable position anywhere on the viewport.
+  useEffect(() => {
+    const defaultPos = () =>
+      clampPosition({
+        x: window.innerWidth - WIDGET_BTN_SIZE - 20,
+        y: window.innerHeight - WIDGET_BTN_SIZE - 24,
+      });
+
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<Position>;
+        if (
+          typeof parsed.x === "number" &&
+          typeof parsed.y === "number"
+        ) {
+          setPos(clampPosition({ x: parsed.x, y: parsed.y }));
+        } else {
+          setPos(defaultPos());
+        }
+      } else {
+        setPos(defaultPos());
+      }
+    } catch {
+      setPos(defaultPos());
+    }
+
+    const onResize = () => {
+      setPos((prev) => (prev ? clampPosition(prev) : defaultPos()));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Cleanup active call on unmount.
   useEffect(() => {
     return () => {
       mediaStopRef.current?.();
@@ -56,6 +145,49 @@ export function GateyVoiceWidget({
     };
   }, []);
 
+  function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!pos) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: pos.x,
+      originY: pos.y,
+      moved: false,
+    };
+  }
+
+  function onPointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) > 5) {
+      drag.moved = true;
+    }
+    if (drag.moved) {
+      setPos(clampPosition({ x: drag.originX + dx, y: drag.originY + dy }));
+    }
+  }
+
+  function onPointerUp(e: React.PointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    e.currentTarget.releasePointerCapture(e.pointerId);
+
+    if (drag.moved && pos) {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pos));
+      } catch {
+        // Ignore storage errors
+      }
+      return;
+    }
+    setOpen((prev) => !prev);
+  }
+
   async function saveLanguage(nextLang: Lang) {
     setLanguage(nextLang);
     try {
@@ -65,7 +197,7 @@ export function GateyVoiceWidget({
         body: JSON.stringify({ language: nextLang }),
       });
     } catch {
-      // Non-blocking preference save
+      // Guests on landing page won't persist server-side; ignore cleanly.
     }
   }
 
@@ -102,12 +234,16 @@ export function GateyVoiceWidget({
       mediaStopRef.current = mediaManager.onCallHealthChanged(
         ({ mic, connection }) => {
           if (mic.state === "failed") {
-            setHealthHint("Microphone access is blocked. Allow mic access in your browser settings.");
+            setHealthHint(
+              "Microphone access is blocked. Allow mic access in your browser settings."
+            );
           } else if (
             connection.state === "disconnected" &&
             connection.reason === "unreachable"
           ) {
-            setHealthHint("Voice connection was interrupted. Please check your internet connection.");
+            setHealthHint(
+              "Voice connection was interrupted. Please check your internet connection."
+            );
           } else {
             setHealthHint(null);
           }
@@ -124,6 +260,7 @@ export function GateyVoiceWidget({
       setMicMuted(false);
 
       await client.connect(withRealHeaders(data));
+      setLiveClient(client);
       setCallState("connected");
     } catch (err) {
       setErrorMsg(
@@ -140,6 +277,7 @@ export function GateyVoiceWidget({
     mediaStopRef.current = null;
     const client = clientRef.current;
     clientRef.current = null;
+    setLiveClient(null);
     if (client) {
       client.disconnectBot();
       await client.disconnect().catch(() => undefined);
@@ -157,21 +295,47 @@ export function GateyVoiceWidget({
     setMicMuted(nextMuted);
   }
 
+  if (!pos) return null;
+
+  // Keep the expanded panel inside the viewport relative to the dragged button.
+  const openLeft =
+    typeof window !== "undefined" && pos.x > window.innerWidth / 2;
+  const openAbove =
+    typeof window !== "undefined" && pos.y > window.innerHeight / 2;
+
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
+    <div
+      style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+      className="fixed z-50 touch-none select-none"
+    >
       {open && (
         <div
           role="dialog"
           aria-label="Gatey Voice Assistant"
-          className="w-[310px] rounded-2xl border border-[#ebd9cb] bg-[#fdfbf3] p-4 text-[#3b2114] shadow-xl"
+          className={`absolute w-[310px] rounded-2xl border border-[#ebd9cb] bg-[#fdfbf3] p-4 text-[#3b2114] shadow-2xl ${
+            openLeft ? "right-0" : "left-0"
+          } ${openAbove ? "bottom-[72px]" : "top-[72px]"}`}
         >
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#7a3e22]/10 text-[#7a3e22]">
-                <Sparkles className="h-4 w-4" />
-              </span>
+            <div className="flex items-center gap-2.5">
+              <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#d2bcae] bg-[#f7f2ea]">
+                {priyaStill ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={priyaStill}
+                    alt="Gatey (Priya)"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center text-[#7a3e22]">
+                    <Sparkles className="h-4 w-4" />
+                  </span>
+                )}
+              </div>
               <div>
-                <p className="text-sm font-semibold text-[#3b2114]">Gatey</p>
+                <p className="text-sm font-semibold text-[#3b2114]">
+                  Gatey <span className="text-[11px] font-normal text-[#834b30]">· Priya</span>
+                </p>
                 <p className="text-[11px] text-[#6b4430]">
                   {callState === "connected"
                     ? "Listening live"
@@ -190,6 +354,16 @@ export function GateyVoiceWidget({
               <X className="h-4 w-4" />
             </button>
           </div>
+
+          {callState === "connected" && liveClient && (
+            <div className="mt-3 h-40 w-full overflow-hidden rounded-xl border border-[#ebd9cb] bg-[#f7f2ea]">
+              <Avatar
+                client={liveClient}
+                character={CHARACTER}
+                className="h-full w-full"
+              />
+            </div>
+          )}
 
           <div className="mt-3 flex items-center gap-1.5 rounded-xl border border-[#ebd9cb] bg-[#f7f2ea] p-1">
             <button
@@ -265,29 +439,53 @@ export function GateyVoiceWidget({
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#7a3e22] px-4 py-2.5 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#5c3a28] disabled:opacity-60"
               >
                 <Mic className="h-3.5 w-3.5" />
-                {callState === "connecting" ? "Connecting..." : "Start Voice Chat"}
+                {callState === "connecting"
+                  ? "Connecting..."
+                  : "Start Voice Chat"}
               </button>
             )}
           </div>
 
-          <p className="mt-3 text-[10px] leading-relaxed text-[#834b30]">
-            For your security, never share passwords, OTPs, or 4-digit handoff
-            PINs by voice. Calls are not recorded.
+          <p className="mt-2.5 flex items-center justify-between text-[10px] leading-relaxed text-[#834b30]">
+            <span>Never share OTPs or PINs by voice.</span>
+            <span className="inline-flex items-center gap-0.5 text-[#6b4430]">
+              <GripHorizontal className="h-3 w-3" /> Drag icon
+            </span>
           </p>
         </div>
       )}
 
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className="flex items-center gap-2 rounded-full border border-[#d2bcae] bg-[#7a3e22] px-4 py-3 text-xs font-semibold text-[#fdfbf3] shadow-lg transition hover:bg-[#5c3a28] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22] focus-visible:ring-offset-2"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        title="Talk to Gatey (drag to move anywhere)"
         aria-expanded={open}
-        aria-label="Talk to Gatey voice assistant"
+        aria-label="Talk to Gatey voice assistant — drag to move"
+        className={`group relative flex h-[60px] w-[60px] cursor-grab items-center justify-center overflow-hidden rounded-full border-2 shadow-xl transition-transform active:cursor-grabbing active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22] focus-visible:ring-offset-2 ${
+          callState === "connected"
+            ? "border-[#16a34a] ring-4 ring-[#16a34a]/25"
+            : "border-[#fdfbf3] bg-[#7a3e22]"
+        }`}
       >
-        <Mic className="h-4 w-4" />
-        <span>
-          {callState === "connected" ? "Gatey Live" : "Talk to Gatey"}
-        </span>
+        {priyaStill ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={priyaStill}
+            alt="Gatey (Priya)"
+            draggable={false}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <Mic className="h-5 w-5 text-[#fdfbf3]" />
+        )}
+        <span
+          aria-hidden="true"
+          className={`absolute bottom-1 right-1 h-3 w-3 rounded-full border-2 border-[#fdfbf3] ${
+            callState === "connected" ? "bg-[#16a34a]" : "bg-[#7a3e22]"
+          }`}
+        />
       </button>
     </div>
   );

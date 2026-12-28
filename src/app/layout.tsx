@@ -4,6 +4,7 @@ import "@/styles/globals.css";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { ConsentBanner } from "@/components/legal/ConsentBanner";
 import { SakuraCanvas } from "@/components/ui/SakuraCanvas";
+import { GateyVoiceWidget } from "@/components/voice/GateyVoiceWidget";
 
 export const metadata: Metadata = {
   title: "Not At Gate — Real-time Parcel Handoff",
@@ -43,6 +44,7 @@ export default function RootLayout({
           <ToastProvider>
             <div className="relative z-20">{children}</div>
             <ConsentBanner />
+            <GateyVoiceWidget />
           </ToastProvider>
         </MotionConfig>
       </body>
