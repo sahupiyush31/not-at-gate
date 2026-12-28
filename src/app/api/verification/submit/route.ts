@@ -9,6 +9,7 @@ import {
   isAtLeast18,
   isValidRequestedRole,
 } from "@/lib/security/kyc";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 import type { Profile, VerificationDocType } from "@/types/database";
 
 const BUCKET_NAME = "verification-documents";
@@ -22,6 +23,14 @@ export async function POST(request: Request) {
 
   if (authError || !user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = checkRateLimit(`kyc-submit:${user.id}`, 10, 10 * 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many document submissions. Please wait a few minutes." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
   }
 
   let formData: FormData;
@@ -129,23 +138,17 @@ export async function POST(request: Request) {
 
   const serviceClient = createServiceRoleClient();
 
-  // Remove all previous verification files & metadata as soon as new documents are submitted.
+  // Capture previous document paths before uploading new ones so we never lose
+  // existing documents if a new upload fails mid-flight (atomic replacement).
   const { data: oldDocs } = await serviceClient
     .from("verification_documents")
     .select("storage_path")
     .eq("user_id", user.id)
     .returns<Array<{ storage_path: string }>>();
 
-  if (oldDocs && oldDocs.length > 0) {
-    const oldPaths = oldDocs.map((d) => d.storage_path);
-    await serviceClient.storage.from(BUCKET_NAME).remove(oldPaths);
-    await serviceClient
-      .from("verification_documents")
-      .delete()
-      .eq("user_id", user.id);
-  }
-
+  const oldPaths = (oldDocs ?? []).map((d) => d.storage_path);
   const timestamp = Date.now();
+  const uploadedPaths: string[] = [];
 
   for (const item of validatedUploads) {
     const storagePath = `${user.id}/${item.docType}-${timestamp}.${item.ext}`;
@@ -159,6 +162,9 @@ export async function POST(request: Request) {
       });
 
     if (uploadError) {
+      if (uploadedPaths.length > 0) {
+        await serviceClient.storage.from(BUCKET_NAME).remove(uploadedPaths);
+      }
       console.error("[verification/submit] storage upload error", {
         docType: item.docType,
         message: uploadError.message,
@@ -171,19 +177,25 @@ export async function POST(request: Request) {
       );
     }
 
+    uploadedPaths.push(storagePath);
+
     const { error: metaError } = await serviceClient
       .from("verification_documents")
-      .insert({
-        user_id: user.id,
-        doc_type: item.docType,
-        storage_path: storagePath,
-        file_name: item.originalName,
-        mime_type: item.mime,
-        size_bytes: item.bytes.length,
-      });
+      .upsert(
+        {
+          user_id: user.id,
+          doc_type: item.docType,
+          storage_path: storagePath,
+          file_name: item.originalName,
+          mime_type: item.mime,
+          size_bytes: item.bytes.length,
+        },
+        { onConflict: "user_id,doc_type" }
+      );
 
     if (metaError) {
-      console.error("[verification/submit] metadata insert error", {
+      await serviceClient.storage.from(BUCKET_NAME).remove(uploadedPaths);
+      console.error("[verification/submit] metadata upsert error", {
         docType: item.docType,
         message: metaError.message,
       });
@@ -192,6 +204,23 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
+  }
+
+  // Delete obsolete metadata rows for doc types not included in the new submission
+  // (e.g., optional documents omitted on re-upload).
+  const newDocTypes = validatedUploads.map((item) => item.docType);
+  if (newDocTypes.length > 0) {
+    await serviceClient
+      .from("verification_documents")
+      .delete()
+      .eq("user_id", user.id)
+      .not("doc_type", "in", `(${newDocTypes.join(",")})`);
+  }
+
+  // Now that all new uploads and metadata writes succeeded, remove old files.
+  const pathsToRemove = oldPaths.filter((p) => !uploadedPaths.includes(p));
+  if (pathsToRemove.length > 0) {
+    await serviceClient.storage.from(BUCKET_NAME).remove(pathsToRemove);
   }
 
   const { data: currentProfile } = await serviceClient

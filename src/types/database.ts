@@ -45,8 +45,18 @@ export interface Profile {
   is_adult_confirmed?: boolean;
   verification_status?: VerificationStatus;
   documents_submitted_at?: string | null;
+  preferred_language?: "en-IN" | "kn-IN";
   created_at: string;
   updated_at: string;
+}
+
+export interface RoleAuditLog {
+  id: string;
+  actor_id: string | null;
+  target_user_id: string;
+  old_role: UserRole;
+  new_role: UserRole;
+  created_at: string;
 }
 
 export interface VerificationDocument {

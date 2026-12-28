@@ -28,7 +28,7 @@ A real-time parcel intake and room handoff web app for hostels, PGs, and residen
    ```bash
    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
    ```
-3. Run the SQL migrations in `supabase/migrations/` (`0001` through `0006`) in your Supabase SQL Editor.
+3. Run the SQL migrations in `supabase/migrations/` (`0001` through `0007`) in your Supabase SQL Editor.
 4. Start the dev server:
    ```bash
    npm run dev
@@ -51,4 +51,5 @@ A real-time parcel intake and room handoff web app for hostels, PGs, and residen
 - [PRD.md](./PRD.md) — Product requirements and user roles
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — System flow and folder structure
 - [DESIGN.md](./DESIGN.md) — Visual palette and UI guidelines
+- [SECURITY.md](./SECURITY.md) — Security posture, audit remediations, and Gatey rules
 - [MEMORY.md](./MEMORY.md) — Project changelog

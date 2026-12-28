@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
+import { isAccountApprovedAndCurrent } from "@/lib/auth/require-role";
 import { decryptPin } from "@/lib/security/pin";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 import type { Parcel, Profile } from "@/types/database";
 
 export async function GET(
@@ -25,12 +27,24 @@ export async function GET(
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("*")
     .eq("id", user.id)
-    .single<Pick<Profile, "role">>();
+    .single<Profile>();
 
-  if (!profile || profile.role !== "student") {
+  if (
+    !profile ||
+    profile.role !== "student" ||
+    !isAccountApprovedAndCurrent(profile)
+  ) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const rl = checkRateLimit(`pin:${user.id}`, 20, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many PIN requests. Please try again shortly." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
   }
 
   // Verify strict parcel ownership using the user's RLS-bound client.

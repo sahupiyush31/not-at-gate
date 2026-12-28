@@ -60,3 +60,19 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Enforced strict **Approval Pending** gating in `src/lib/auth/require-role.ts`, `src/app/pending/page.tsx`, and `src/app/page.tsx` so no unapproved or expired non-admin user can access the portal.
 - Added `supabase/migrations/0006_kyc_7day_and_super_admin.sql` and updated `AdminDashboardClient.tsx` with one-click **Approve**, **Super Admin** role assignment, and instant list removal on **Revoke**.
 - Updated `PRD.md`, `ARCHITECTURE.md`, `README.md`, and `MEMORY.md`.
+
+### Phase 9 — Security Audit, Hardening & Gatey Agent Prep
+- Configured Voqalize draft agent **Gatey** (`06b3171e-034f-7ab4-8000-f9fe4c8c00e4`, org `hq8OZfCR`) with `start_build_from_code` and `update_agent` (`en-IN`, `kn-IN`, character `priya`, `recording: false`, self-hosted path required for authenticated parcel data).
+- Added `supabase/migrations/0007_security_hardening.sql`:
+  - Enforced `verification_status = 'approved'` and 7-day `documents_submitted_at` window inside `private.current_role()`, `private.is_staff_assigned_to_hostel()`, and `request_deliver_now`.
+  - Added immutable `public.role_audit_log` table and hardened `admin_set_staff_role` (blocks routine `super_admin` demotion, requires KYC documents before promoting `pending_staff` to `super_admin`, logs every change).
+  - Logged failed PIN attempts as `delivery_attempted` events in `verify_delivery_pin`.
+  - Revoked direct `insert`/`update`/`delete` grants on `public.verification_documents` from `authenticated` (server API only).
+  - Added `preferred_language` (`en-IN` / `kn-IN`) column on `public.profiles` for Gatey.
+- Hardened API routes:
+  - Added `isAccountApprovedAndCurrent(profile)` + rate limiting to `/api/hub/intake`, `/api/parcels/[id]/pin`, and `/api/notifications`.
+  - Fixed `/api/notifications` to verify parcel ownership/assignment and derive `recipientEmail`, `trackingNumber`, `hostelName`, and `staffRoleLabel` exclusively from PostgreSQL (eliminating arbitrary email relay & Telegram spoofing).
+  - Fixed `/api/verification/document` with strict path regex, backslash rejection, admin expiry check, and RLS-scoped `verification_documents` lookup before creating 60s signed URLs.
+  - Fixed `/api/verification/submit` to upload new files atomically (rollback on error) and delete old files only after new uploads and metadata writes succeed, plus rate limiting.
+- Added sliding-window rate limiter (`src/lib/security/rate-limit.ts` + `rate-limit.test.mjs`) and HTTP security headers in `next.config.ts` (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Strict-Transport-Security`, `Permissions-Policy` with `microphone=(self)`).
+- Added `SECURITY.md` and updated `README.md`, `ARCHITECTURE.md`, `PRD.md`, and `MEMORY.md`.

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { isAccountApprovedAndCurrent } from "@/lib/auth/require-role";
 import { encryptPin, generatePin } from "@/lib/security/pin";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 import { sendNotificationEmail } from "@/lib/notifications/resend";
 import { sendTelegramStaffAlert } from "@/lib/notifications/telegram";
 import type { Profile } from "@/types/database";
@@ -34,14 +36,26 @@ export async function POST(request: Request) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("*")
     .eq("id", user.id)
-    .single<Pick<Profile, "role">>();
+    .single<Profile>();
 
-  if (!profile || profile.role !== "caretaker") {
+  if (
+    !profile ||
+    profile.role !== "caretaker" ||
+    !isAccountApprovedAndCurrent(profile)
+  ) {
     return NextResponse.json(
-      { error: "Only approved caretakers can log parcel intake" },
+      { error: "Only approved caretakers with current verification can log parcel intake" },
       { status: 403 }
+    );
+  }
+
+  const rl = checkRateLimit(`intake:${user.id}`, 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many intake requests. Please wait a moment." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
     );
   }
 
