@@ -1,7 +1,10 @@
 import asyncio
+import json
 import os
 import re
+import threading
 from collections.abc import AsyncGenerator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from dotenv import load_dotenv
@@ -111,7 +114,33 @@ class GateyBrain(GeminiBrain):
         )
 
 
+def start_health_server() -> None:
+    """Start a minimal HTTP server so Render Free Web Service health checks pass."""
+    port_raw = os.environ.get("PORT", "10000").strip()
+    if not port_raw.isdigit():
+        return
+    port = int(port_raw)
+
+    class HealthHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = json.dumps({"status": "ok", "agent": "gatey"}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            # Suppress noisy keep-alive ping logs.
+            return
+
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+
 async def main() -> None:
+    start_health_server()
     cortex_url = os.environ["VOQALIZE_CORTEX_URL"]
     api_key = os.environ["VOQALIZE_AGENT_SECRET"]
     await serve(

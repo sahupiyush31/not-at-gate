@@ -22,8 +22,11 @@ python brain.py
 
 Leave `brain.py` running while talking to Gatey from Not At Gate or the Voqalize Playground.
 
-## Deploying on Render (Background Worker)
-1. Create a **Background Worker** pointing to this repo with Root Directory `gatey-brain`.
-2. **Build Command:** `pip install -r requirements.txt`
-3. **Start Command:** `python brain.py`
-4. Add environment variables: `VOQALIZE_AGENT_SECRET`, `VOQALIZE_CORTEX_URL`, and `GEMINI_API_KEY`.
+## Deploying on Render (Free Web Service)
+`brain.py` runs a tiny built-in HTTP health server on `$PORT` (default `10000`) returning `{"status":"ok","agent":"gatey"}`, so you can deploy it on Render's **Free Web Service** tier (no paid Background Worker needed).
+
+1. Create a **Web Service** (Free plan) pointing to this repo with Root Directory `gatey-brain`.
+2. **Runtime:** `Python 3`
+3. **Build Command:** `pip install -r requirements.txt`
+4. **Start Command:** `python brain.py`
+5. Add environment variables: `VOQALIZE_AGENT_SECRET`, `VOQALIZE_CORTEX_URL`, and `GEMINI_API_KEY`.
