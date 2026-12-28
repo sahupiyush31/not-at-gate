@@ -85,3 +85,14 @@ This file tracks all major architectural, database, security, legal, and UI chan
   - `POST /api/voqalize/language` — persists `en-IN` / `kn-IN` language preference to `public.profiles.preferred_language` for the signed-in user.
 - Added `GateyVoiceWidget` (`src/components/voice/GateyVoiceWidget.tsx`) to `AppShell.tsx` with English/Kannada toggle, mic mute/unmute, call health hints, and voice privacy notice.
 - Added self-hosted Python brain service in `gatey-brain/` (`brain.py`, `requirements.txt`, `.env.example`, `.gitignore`, `README.md`) switched to **Google Gemini** (`GeminiBrain`, `voqalize-agent-sdk[gemini]==0.18.0`) with fixed English & Kannada greetings, spoken-digit redaction (EN/KN), strict security prompt, and Cortex relay support.
+
+### Phase 11 — Free Render Hosting & Self-Contained Migration 0007
+- Made `supabase/migrations/0007_security_hardening.sql` self-contained by ensuring `documents_submitted_at` exists and backfilling approved users before updating RLS helpers (confirmed executed cleanly in live Supabase SQL Editor).
+- Added built-in stdlib HTTP health-check server (`{"status":"ok","agent":"gatey"}` on `$PORT`, default `10000`) in `gatey-brain/brain.py` so Gatey runs on Render's **Free Web Service** tier instead of a paid Background Worker.
+
+### Phase 12 — Global Draggable Gatey Widget, Official Priya Avatar & Guest Mode
+- Installed `@voqalize/avatar` to load **Priya**'s official portrait (`listCharacters()` -> `c.still`) on the floating icon and header, and mount the live lip-synced WebGL 2 `<Avatar client={liveClient} character="priya" />` during active calls.
+- Moved `<GateyVoiceWidget />` into `src/app/layout.tsx` so it appears on every page including `/` (landing page), `/login`, `/pending`, `/dashboard`, `/dispatch`, `/hub`, `/staff`, and legal pages.
+- Made the floating icon smoothly draggable anywhere across the viewport with boundary clamping, smart inward panel placement, and `localStorage` position persistence (`nag_gatey_pos`).
+- Updated `POST /api/voqalize/connect` to allow rate-limited unauthenticated `guest` sessions (5/min per IP, zero private data access) alongside verified sessions for Students, Caretakers, Delivery Runners, and Super Admins (10/min per user).
+- Updated all project documentation (`README.md`, `ARCHITECTURE.md`, `PRD.md`, `DESIGN.md`, `SECURITY.md`, `MEMORY.md`, `gatey-brain/README.md`) as of 2026-12-29.

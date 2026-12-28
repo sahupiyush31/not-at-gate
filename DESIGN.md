@@ -26,3 +26,8 @@ Minimal, warm editorial interface matched directly to the **Not At Gate** logo (
   - `min-w-0` and `break-all` on long emails and tracking numbers
   - Dedicated mobile user/role bar in `AppShell` (`sm:hidden`)
 - **Accessibility:** `focus-visible:ring-2 focus-visible:ring-[#7a3e22]`, `aria-live="polite"` regions for real-time updates, and `respectReducedMotion={true}` on `SakuraCanvas` and `MotionConfig`.
+- **Gatey Floating Voice Widget (`GateyVoiceWidget.tsx`):**
+  - Circular `60×60px` floating button displaying **Priya**'s official Voqalize portrait (`@voqalize/avatar`), draggable smoothly anywhere on the viewport with `localStorage` position persistence.
+  - Warm ivory panel (`#fdfbf3`, border `#ebd9cb`) opens smartly inward toward the viewport center depending on the button's position.
+  - Shows a live lip-synced WebGL 2 `<Avatar>` inside the panel during active calls, an **English / ಕನ್ನಡ** pill toggle (`#7a3e22` active), mute/unmute, end-call crimson button (`#b42318`), and a subtle drag/privacy hint.
+  - Live-call indicator ring uses `#16a34a` only while a voice session is actively connected.

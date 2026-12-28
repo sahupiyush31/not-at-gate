@@ -1,19 +1,27 @@
 # Architecture — Not At Gate
 
 ## 1. Technology Stack
-- **Runtime:** Node.js `>=26.15.1` (pinned via `package.json`, `.node-version`, `.nvmrc`)
+- **Runtime:** Node.js `>=26.15.1` (pinned via `package.json`, `.node-version`, `.nvmrc`) + Python `3.12+` (`gatey-brain/`)
 - **Framework:** Next.js 15 (`App Router`, React 19, TypeScript)
 - **Styling & Animation:** Tailwind CSS v4 (iOS 26–inspired Liquid Glass over fixed `/logo.png` backdrop), `sakura-rain`, Framer Motion
 - **Backend & Database:** Supabase (Google & Outlook OAuth, PostgreSQL, Row-Level Security, Private Storage, Realtime, Security-Definer RPCs)
-- **Validation & Security:** Zod, Node `crypto` AES-256-GCM (PIN encryption), magic-byte JPEG/PDF validation, 60s signed Storage URLs
+- **Voice AI:** Voqalize self-hosted Cortex agent (`Gatey`, character `priya`) using `@voqalize/client-transport`, `@voqalize/avatar`, and `voqalize-agent-sdk[gemini]==0.18.0` (**Google Gemini**)
+- **Validation & Security:** Zod, Node `crypto` AES-256-GCM (PIN encryption), magic-byte JPEG/PDF validation, 60s signed Storage URLs, sliding-window rate limiter, HTTP security headers
 - **Notifications:** Resend (transactional email), Telegram Bot API (optional staff hub alerts)
-- **Testing & Tooling:** Node built-in test runner (`node --test`), `tsc --noEmit`, ESLint (`next lint`)
+- **Testing & Tooling:** Node built-in test runner (`node --test`), `tsc --noEmit`, ESLint (`next lint`), `python -m py_compile`
 
 ## 2. Folder & File Structure
 ```text
+gatey-brain/
+├── brain.py                              # Self-hosted GeminiBrain + Cortex relay + HTTP health server
+├── requirements.txt                      # Pinned voqalize-agent-sdk[gemini]==0.18.0 + python-dotenv
+├── .env.example                          # VOQALIZE_AGENT_SECRET, VOQALIZE_CORTEX_URL, GEMINI_API_KEY
+├── .gitignore                            # Ignores .env, .venv/, __pycache__/
+└── README.md                             # Local run & Render Free Web Service deploy guide
+
 src/
 ├── app/
-│   ├── layout.tsx                        # Root layout, fixed logo backdrop, SakuraCanvas, ConsentBanner
+│   ├── layout.tsx                        # Root layout, logo backdrop, SakuraCanvas, ConsentBanner, GateyVoiceWidget
 │   ├── page.tsx                          # Public landing page
 │   ├── not-found.tsx                     # Custom 404 page
 │   ├── (auth)/login/                     # Role selector + Google & Outlook OAuth sign-in
@@ -26,16 +34,21 @@ src/
 │   ├── pending/                          # Strict "Approval Pending" & 7-day KYC upload gate
 │   ├── privacy/ terms/ cookies/          # Legal & DPDP Act 2023 compliance pages
 │   └── api/
-│       ├── hub/intake/route.ts           # Caretaker intake API (generates & encrypts PIN)
-│       ├── parcels/[id]/pin/             # Recipient-only PIN decryption endpoint
-│       ├── verification/submit/route.ts  # Validates JPEG/PDF + 18+, deletes old docs, uploads new
-│       ├── verification/document/route.ts# Issues 60s signed URLs for owner or super_admin
-│       └── notifications/route.ts        # Role-gated Resend + Telegram notification dispatcher
+│       ├── hub/intake/route.ts           # Caretaker intake API (approved+7d check, rate limit, PIN encrypt)
+│       ├── parcels/[id]/pin/route.ts     # Recipient-only PIN decryption (approved+7d check, rate limit)
+│       ├── verification/submit/route.ts  # Atomic upload -> metadata -> delete old files (rate limited)
+│       ├── verification/document/route.ts# Strict regex + RLS DB check + 60s signed URLs
+│       ├── notifications/route.ts        # DB-verified Resend + Telegram dispatcher (no open relay)
+│       └── voqalize/
+│           ├── connect/route.ts          # Guest + authenticated sessions.connect proxy (sk_ server-only)
+│           └── language/route.ts         # Persists preferred_language (en-IN / kn-IN)
 ├── components/
 │   ├── dashboards/                       # Client consoles for Student, Caretaker, Runner, Admin, Pending
 │   ├── layout/                           # BrandMark (clickable logo), AppShell, SiteFooter
 │   ├── legal/                            # ConsentBanner & LegalPageShell
-│   └── ui/                               # SakuraCanvas, StatusBadge, ToastProvider
+│   ├── ui/                               # SakuraCanvas, StatusBadge, ToastProvider
+│   └── voice/
+│       └── GateyVoiceWidget.tsx          # Global draggable Priya avatar widget (all pages + roles)
 ├── lib/
 │   ├── auth/require-role.ts              # Server-side role, approval & 7-day KYC guard
 │   ├── data/hostels.ts                   # Cached active hostels lookup (unstable_cache)
@@ -43,7 +56,7 @@ src/
 │   ├── security/                         # pin.ts, kyc.ts, rate-limit.ts + *.test.mjs
 │   └── supabase/                         # Browser, Server, and Service-Role clients
 ├── middleware.ts                         # Refreshes Supabase session cookies when auth cookie exists
-└── types/database.ts                     # Shared TypeScript interfaces for tables & RPCs
+└── types/database.ts                     # Shared TypeScript interfaces for tables, RPCs & RoleAuditLog
 
 supabase/migrations/
 ├── 0001_campus_drop.sql                  # Schema, enums, triggers, RPCs, RLS policies
@@ -56,12 +69,12 @@ supabase/migrations/
 ```
 
 ## 3. Data & Request Flow
-1. **Auth & Approval Gate:** User selects role at `/login` and signs in via Google or Outlook -> `/auth/callback` exchanges code -> `requireRole()` checks `isAccountApprovedAndCurrent(profile)` (`verification_status === 'approved'` and `documents_submitted_at` within 7 days). Anyone unapproved or expired is routed to `/pending` (**Approval Pending**).
-2. **KYC Upload & Cleanup:** User uploads JPEG/PDF documents on `/pending` -> `POST /api/verification/submit` deletes all prior files and DB rows for `user_id`, validates magic bytes and 18+ age (for staff), stores new files in private bucket `verification-documents`, and sets `verification_status = 'pending'`.
-3. **Admin Review:** Super Admin views `/staff` -> clicks private signed document links (`GET /api/verification/document`) -> clicks **Approve** (or assigns **Student**, **Runner**, **Caretaker**, **Super Admin**) or **Revoke** (instantly removes from list).
-4. **Parcel Handoff:** Caretaker logs parcel (`POST /api/hub/intake`) and dispatches to runner -> Student books slot or taps **Deliver Now!** -> Runner verifies 4-digit PIN (`verify_delivery_pin` RPC).
+1. **Auth & Approval Gate:** User signs in via Google/Outlook -> `/auth/callback` exchanges code -> `requireRole()`, API routes, **and** PostgreSQL RLS helpers enforce `isAccountApprovedAndCurrent` (`verification_status === 'approved'` and within 7 days). Unapproved/expired users are routed to `/pending`.
+2. **KYC Upload & Atomic Cleanup:** User uploads JPEG/PDF documents on `/pending` -> `POST /api/verification/submit` validates magic bytes & 18+ age (staff), uploads new files first (rolls back on error), updates DB, and deletes old files only after success.
+3. **Admin Review & Audit:** Super Admin reviews `/staff` via 60s signed URLs (`GET /api/verification/document`), approves/revokes roles (recorded in `public.role_audit_log`), and views aggregate health (`admin_system_health`).
+4. **Parcel Handoff:** Caretaker logs parcel (`POST /api/hub/intake`) and dispatches to runner -> Student books slot or taps **Deliver Now!** -> Runner verifies 4-digit PIN (`verify_delivery_pin` RPC logs failed attempts as `delivery_attempted`).
 
-## 4. Planned Voice AI Architecture (Gatey — Self-Hosted Voqalize Agent)
-- **Voqalize Agent:** `Gatey` (`06b3171e-034f-7ab4-8000-f9fe4c8c00e4`), Organization `hq8OZfCR`, languages `en-IN` and `kn-IN`, character `priya`, recording `false`.
-- **Trust Boundary:** Authenticated Browser → Next.js `POST /api/voqalize/connect` (validates Supabase user + `isAccountApprovedAndCurrent`, calls `sessions.connect` with server-only `sk_`) → Voqalize Runtime → Self-hosted Python brain (`voqalize-agent-sdk`) → Least-privilege user-scoped APIs/RPCs.
-- **Zero-Secret Rule:** Gatey never holds `SUPABASE_SERVICE_ROLE_KEY`, never decrypts or reads PINs aloud, and never trusts spoken identity claims. See [SECURITY.md](./SECURITY.md).
+## 4. Gatey Voice AI Architecture (Self-Hosted Voqalize + Google Gemini)
+- **Voqalize Agent:** `Gatey` (`06b3171e-034f-7ab4-8000-f9fe4c8c00e4`), Org `hq8OZfCR`, character `priya`, languages `en-IN` / `kn-IN`, `recording: false`.
+- **Flow:** Browser (`GateyVoiceWidget` in `layout.tsx`) -> `POST /api/voqalize/connect` (rate-limited per user or per IP for guests; sets `init` strictly from server session) -> Voqalize Runtime -> Cortex WSS relay -> `gatey-brain/brain.py` (`GeminiBrain`, HTTP health server on `$PORT`).
+- **Zero-Secret Rule:** `gatey-brain` never holds `SUPABASE_SERVICE_ROLE_KEY` or `PIN_ENCRYPTION_KEY`, scrubs spoken 4+ digit runs (English & Kannada), and never reads or accepts PINs/OTPs/passwords. See [SECURITY.md](./SECURITY.md).

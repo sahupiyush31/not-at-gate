@@ -28,13 +28,13 @@ This document records the security architecture, audit findings from the pre-Gat
 | **INFO-01** | INFO | Failed PIN attempts did not emit `delivery_attempted` events | **Fixed** | `0007_security_hardening.sql` (`verify_delivery_pin`) |
 | **INFO-02** | INFO | Encrypted PIN payload has no key-version prefix for zero-downtime key rotation | **Open (Backlog)** | Planned when PIN key rotation is needed |
 
-## Gatey Voice AI Security Rules (Target Architecture)
+## Gatey Voice AI Security Rules (Implemented Architecture)
 
-When connecting the **self-hosted** Voqalize agent (`Gatey`, `en-IN` / `kn-IN`):
-1. Never give Gatey `SUPABASE_SERVICE_ROLE_KEY` or `PIN_ENCRYPTION_KEY`.
-2. Start sessions only from an authenticated server route using Voqalize `sk_` key and pass only opaque IDs (`user_id`, `role`, `preferred_language`) in `session.init`.
-3. Never trust a spoken user ID, email, or role claim.
-4. Never ask for, read aloud, or accept spoken passwords, OTPs, or 4-digit handoff PINs.
-5. Keep `verify_delivery_pin` strictly inside the web UI keypad modal.
-6. Confirm before consequential actions (`book_delivery_slot`, `request_deliver_now`) and report success only after the authorized backend confirms it.
-7. Run migration `0007_security_hardening.sql` in Supabase SQL Editor before enabling live public Gatey traffic.
+The **self-hosted** Voqalize agent (`Gatey`, `en-IN` / `kn-IN`, powered by **Google Gemini** in `gatey-brain/brain.py`) enforces:
+1. Never holds `SUPABASE_SERVICE_ROLE_KEY` or `PIN_ENCRYPTION_KEY`.
+2. Sessions start exclusively via server-side `POST /api/voqalize/connect` using `VOQALIZE_SECRET_KEY` (`sk_`), setting `config.record: false`.
+3. Landing-page unauthenticated visitors receive a restricted `guest` session (`user_id: null, role: "guest", approved: false`) rate-limited per IP (5 connects/min); signed-in users get server-verified opaque IDs (`user_id`, `role`, `approved`, `preferred_language`) rate-limited per user (10 connects/min).
+4. Never trusts a spoken user ID, email, or role claim.
+5. Scrubs spoken 4+ digit runs (English & Kannada digit words) in `on_user_message` before the LLM sees them; never asks for, reads aloud, or accepts spoken passwords, OTPs, or 4-digit handoff PINs.
+6. Keeps `verify_delivery_pin` strictly inside the web UI keypad modal.
+7. Migration `0007_security_hardening.sql` has been executed and verified in the live Supabase SQL Editor (2026-12-29).
