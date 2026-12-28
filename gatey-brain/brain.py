@@ -5,10 +5,10 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+from google import genai
 
 from voqalize.sdk import Session, UserMessage, serve
-from voqalize.sdk.openai import OpenAIBrain
+from voqalize.sdk.gemini import GeminiBrain
 
 load_dotenv()
 
@@ -64,13 +64,11 @@ Strict Security & Privacy Rules:
 """.strip()
 
 
-class GateyBrain(OpenAIBrain):
+class GateyBrain(GeminiBrain):
     def __init__(self) -> None:
         super().__init__(
-            client=AsyncOpenAI(),
+            client=genai.Client(api_key=os.environ["GEMINI_API_KEY"]),
             system_instruction=SYSTEM_INSTRUCTION,
-            model="gpt-6.1-terra",
-            reasoning="medium",
         )
         self.user_id: str | None = None
         self.role: str = "guest"

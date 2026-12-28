@@ -1,6 +1,6 @@
-# Gatey Brain (Self-Hosted Voqalize Agent)
+# Gatey Brain (Self-Hosted Voqalize Agent — Google Gemini)
 
-This is the self-hosted Python voice brain for **Gatey** (`06b3171e-034f-7ab4-8000-f9fe4c8c00e4`), connected to Voqalize over the **Cortex** outbound WebSocket relay.
+This is the self-hosted Python voice brain for **Gatey** (`06b3171e-034f-7ab4-8000-f9fe4c8c00e4`), powered by **Google Gemini** (`GeminiBrain`) and connected to Voqalize over the **Cortex** outbound WebSocket relay.
 
 ## Security Model
 - Receives verified `user_id`, `role`, `approved`, and `preferred_language` strictly from `session.init` (set by Not At Gate's authenticated `POST /api/voqalize/connect` route).
@@ -16,7 +16,7 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env
-# Fill in VOQALIZE_AGENT_SECRET and OPENAI_API_KEY in .env
+# Fill in VOQALIZE_AGENT_SECRET and GEMINI_API_KEY in .env
 python brain.py
 ```
 
@@ -26,4 +26,4 @@ Leave `brain.py` running while talking to Gatey from Not At Gate or the Voqalize
 1. Create a **Background Worker** pointing to this repo with Root Directory `gatey-brain`.
 2. **Build Command:** `pip install -r requirements.txt`
 3. **Start Command:** `python brain.py`
-4. Add environment variables: `VOQALIZE_AGENT_SECRET`, `VOQALIZE_CORTEX_URL`, and `OPENAI_API_KEY`.
+4. Add environment variables: `VOQALIZE_AGENT_SECRET`, `VOQALIZE_CORTEX_URL`, and `GEMINI_API_KEY`.
