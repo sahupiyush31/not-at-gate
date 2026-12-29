@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GripHorizontal, Mic, MicOff, PhoneOff, Sparkles, X } from "lucide-react";
+import { GripHorizontal, Mic, MicOff, PhoneOff, Sparkles, Volume2, X } from "lucide-react";
 import { PipecatClient } from "@pipecat-ai/client-js";
 import {
   VoqalizeMediaManager,
@@ -60,6 +60,7 @@ export function GateyVoiceWidget({
   const [open, setOpen] = useState(false);
   const [callState, setCallState] = useState<CallState>("idle");
   const [micMuted, setMicMuted] = useState(false);
+  const [speakerBlocked, setSpeakerBlocked] = useState(false);
   const [language, setLanguage] = useState<Lang>(initialLanguage);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [healthHint, setHealthHint] = useState<string | null>(null);
@@ -68,6 +69,8 @@ export function GateyVoiceWidget({
   const [pos, setPos] = useState<Position | null>(null);
 
   const clientRef = useRef<PipecatClient | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioDetachRef = useRef<(() => void) | null>(null);
   const mediaStopRef = useRef<(() => void) | null>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -135,8 +138,14 @@ export function GateyVoiceWidget({
 
   // Cleanup active call on unmount.
   useEffect(() => {
+    const audioEl = audioRef.current;
     return () => {
       mediaStopRef.current?.();
+      audioDetachRef.current?.();
+      audioDetachRef.current = null;
+      if (audioEl) {
+        audioEl.srcObject = null;
+      }
       const c = clientRef.current;
       if (c) {
         c.disconnectBot();
@@ -144,6 +153,64 @@ export function GateyVoiceWidget({
       }
     };
   }, []);
+
+  function attachBotAudioTrack(track: MediaStreamTrack) {
+    const audioEl = audioRef.current;
+    if (!audioEl) return;
+
+    const currentStream = audioEl.srcObject;
+    if (
+      currentStream instanceof MediaStream &&
+      currentStream.getAudioTracks().some((t) => t.id === track.id)
+    ) {
+      return;
+    }
+
+    audioEl.srcObject = new MediaStream([track]);
+    audioEl.muted = false;
+    void audioEl
+      .play()
+      .then(() => {
+        setSpeakerBlocked(false);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "NotAllowedError") {
+          setSpeakerBlocked(true);
+        }
+      });
+  }
+
+  function clearBotAudioTrack(trackId?: string) {
+    const audioEl = audioRef.current;
+    if (!audioEl) return;
+    if (trackId) {
+      const currentStream = audioEl.srcObject;
+      if (
+        !(currentStream instanceof MediaStream) ||
+        !currentStream.getAudioTracks().some((t) => t.id === trackId)
+      ) {
+        return;
+      }
+    }
+    audioEl.srcObject = null;
+    setSpeakerBlocked(false);
+  }
+
+  function unlockAudioPlayback() {
+    const audioEl = audioRef.current;
+    if (!audioEl) return;
+    audioEl.muted = false;
+    void audioEl
+      .play()
+      .then(() => {
+        setSpeakerBlocked(false);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "NotAllowedError") {
+          setSpeakerBlocked(true);
+        }
+      });
+  }
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     if (!pos) return;
@@ -204,7 +271,14 @@ export function GateyVoiceWidget({
   async function startCall() {
     setErrorMsg(null);
     setHealthHint(null);
+    setSpeakerBlocked(false);
     setCallState("connecting");
+
+    // Prime playback inside the user gesture so mobile/desktop browsers allow remote audio.
+    if (audioRef.current) {
+      audioRef.current.muted = false;
+      void audioRef.current.play().catch(() => undefined);
+    }
 
     try {
       const res = await fetch("/api/voqalize/connect", {
@@ -230,9 +304,20 @@ export function GateyVoiceWidget({
       }
 
       const mediaManager = new VoqalizeMediaManager();
+      audioDetachRef.current?.();
+      audioDetachRef.current = audioRef.current
+        ? mediaManager.bindOutputElement(audioRef.current)
+        : null;
+
       mediaStopRef.current?.();
       mediaStopRef.current = mediaManager.onCallHealthChanged(
-        ({ mic, connection }) => {
+        ({ mic, speaker, connection }) => {
+          if (speaker.state === "blocked") {
+            setSpeakerBlocked(true);
+          } else if (speaker.state === "playing" || speaker.state === "idle") {
+            setSpeakerBlocked(false);
+          }
+
           if (mic.state === "failed") {
             setHealthHint(
               "Microphone access is blocked. Allow mic access in your browser settings."
@@ -254,15 +339,36 @@ export function GateyVoiceWidget({
       const client = new PipecatClient({
         transport,
         enableMic: true,
+        callbacks: {
+          onTrackStarted: (track, participant) => {
+            if (track.kind === "audio" && !participant?.local) {
+              attachBotAudioTrack(track);
+            }
+          },
+          onTrackStopped: (track, participant) => {
+            if (track.kind === "audio" && !participant?.local) {
+              clearBotAudioTrack(track.id);
+            }
+          },
+        },
       });
 
       clientRef.current = client;
       setMicMuted(false);
 
       await client.connect(withRealHeaders(data));
+      const existingBotAudio = client.tracks()?.bot?.audio;
+      if (existingBotAudio) {
+        attachBotAudioTrack(existingBotAudio);
+      }
       setLiveClient(client);
       setCallState("connected");
     } catch (err) {
+      mediaStopRef.current?.();
+      mediaStopRef.current = null;
+      audioDetachRef.current?.();
+      audioDetachRef.current = null;
+      clearBotAudioTrack();
       setErrorMsg(
         err instanceof Error
           ? err.message
@@ -275,6 +381,9 @@ export function GateyVoiceWidget({
   async function endCall() {
     mediaStopRef.current?.();
     mediaStopRef.current = null;
+    audioDetachRef.current?.();
+    audioDetachRef.current = null;
+    clearBotAudioTrack();
     const client = clientRef.current;
     clientRef.current = null;
     setLiveClient(null);
@@ -308,6 +417,7 @@ export function GateyVoiceWidget({
       style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
       className="fixed z-50 touch-none select-none"
     >
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
       {open && (
         <div
           role="dialog"
@@ -394,6 +504,17 @@ export function GateyVoiceWidget({
             <p className="mt-3 rounded-lg border border-[#b42318]/25 bg-[#b42318]/5 px-3 py-2 text-[11px] text-[#b42318]">
               {errorMsg}
             </p>
+          )}
+
+          {callState === "connected" && speakerBlocked && (
+            <button
+              type="button"
+              onClick={unlockAudioPlayback}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#7a3e22]/30 bg-[#7a3e22]/10 px-3 py-2 text-[11px] font-medium text-[#7a3e22] transition hover:bg-[#7a3e22]/15"
+            >
+              <Volume2 className="h-3.5 w-3.5" />
+              Tap to hear Gatey
+            </button>
           )}
 
           {healthHint && (

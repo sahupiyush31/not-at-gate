@@ -96,3 +96,6 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Made the floating icon smoothly draggable anywhere across the viewport with boundary clamping, smart inward panel placement, and `localStorage` position persistence (`nag_gatey_pos`).
 - Updated `POST /api/voqalize/connect` to allow rate-limited unauthenticated `guest` sessions (5/min per IP, zero private data access) alongside verified sessions for Students, Caretakers, Delivery Runners, and Super Admins (10/min per user).
 - Updated all project documentation (`README.md`, `ARCHITECTURE.md`, `PRD.md`, `DESIGN.md`, `SECURITY.md`, `MEMORY.md`, `gatey-brain/README.md`) as of 2026-12-29.
+
+### Phase 13 — Gatey Remote Audio Playback Fix
+- Fixed silent voice calls on mobile and desktop in `src/components/voice/GateyVoiceWidget.tsx`: added a persistent hidden `<audio ref={audioRef} autoPlay playsInline />` element, bound it to `VoqalizeMediaManager` via `bindOutputElement()` (with cleanup on call end, error, and unmount), wired `onTrackStarted` / `onTrackStopped` on `PipecatClient` to attach/detach the remote bot audio track (with a post-connect fallback on `client.tracks()?.bot?.audio`), primed playback inside the `startCall()` user gesture, and added `speaker.state === "blocked"` handling with a **Tap to hear Gatey** fallback button.
