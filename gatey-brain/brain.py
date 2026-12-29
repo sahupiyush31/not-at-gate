@@ -547,8 +547,16 @@ class GateyBrain(GeminiBrain):
         async for event in super().respond(session):
             spoke = spoke or isinstance(event, SpeechStart)
             yield event
-        if not spoke and self._owed:
-            async for event in self.say_line(self._owed, remember=False):
+        if not spoke:
+            fallback = (
+                self._owed
+                or (
+                    "ಸ್ವಲ್ಪ ತೊಂದರೆ ಆಯ್ತು, ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಬಹುದೇ?"
+                    if self.preferred_language == "kn-IN"
+                    else "Sorry, I hit a quick hiccup — could you say that once more?"
+                )
+            )
+            async for event in self.say_line(fallback, remember=False):
                 yield event
 
     def on_user_message(
