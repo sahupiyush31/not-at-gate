@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { isAccountApprovedAndCurrent } from "@/lib/auth/require-role";
+import { buildGateySnapshot } from "@/lib/voqalize/snapshot";
 import { checkRateLimit } from "@/lib/security/rate-limit";
-import type { Profile } from "@/types/database";
 
 const VOQALIZE_SIGNAL_URL = "https://signal.voqalize.com/api/v1/sessions.connect";
 
@@ -25,39 +23,14 @@ export async function POST(request: Request) {
     );
   }
 
-  let userId: string | null = null;
-  let effectiveRole = "guest";
-  let isApproved = false;
-  let preferredLanguage: "en-IN" | "kn-IN" = "en-IN";
-
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (user) {
-      userId = user.id;
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .single<Profile>();
-
-      isApproved = profile ? isAccountApprovedAndCurrent(profile) : false;
-      effectiveRole = profile && isApproved ? profile.role : "pending_staff";
-      preferredLanguage =
-        profile?.preferred_language === "kn-IN" ? "kn-IN" : "en-IN";
-    }
-  } catch {
-    // Proceed as unauthenticated guest on public landing page.
-  }
+  // Prefetch role-scoped live snapshot on the server (never contains PINs or secrets).
+  const snapshot = await buildGateySnapshot();
 
   // Strict rate limit: per-user when signed in, per-IP for landing page guests.
-  const rateKey = userId
-    ? `voqalize-connect:user:${userId}`
+  const rateKey = snapshot.user_id
+    ? `voqalize-connect:user:${snapshot.user_id}`
     : `voqalize-connect:ip:${getClientIp(request)}`;
-  const rateMax = userId ? 10 : 5;
+  const rateMax = snapshot.user_id ? 10 : 5;
   const rl = checkRateLimit(rateKey, rateMax, 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
@@ -76,10 +49,11 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         agent_id: agentId,
         init: {
-          user_id: userId,
-          role: effectiveRole,
-          approved: isApproved,
-          preferred_language: preferredLanguage,
+          user_id: snapshot.user_id,
+          role: snapshot.role,
+          approved: snapshot.approved,
+          preferred_language: snapshot.preferred_language,
+          snapshot,
         },
         config: {
           record: false,

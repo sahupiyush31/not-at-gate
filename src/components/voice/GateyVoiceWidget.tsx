@@ -1,17 +1,33 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { GripHorizontal, Mic, MicOff, PhoneOff, Sparkles, Volume2, X } from "lucide-react";
-import { PipecatClient } from "@pipecat-ai/client-js";
+import { PipecatClient, type UICommandData } from "@pipecat-ai/client-js";
 import {
   VoqalizeMediaManager,
   createVoqalizeTransport,
 } from "@voqalize/client-transport";
 import { listCharacters } from "@voqalize/avatar";
 import { Avatar } from "@voqalize/avatar/react";
+import { createClient as createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useToast } from "@/components/ui/ToastProvider";
 
 type CallState = "idle" | "connecting" | "connected" | "error";
 type Lang = "en-IN" | "kn-IN";
+
+const ALLOWED_ROUTES = new Set([
+  "/",
+  "/login",
+  "/dashboard",
+  "/hub",
+  "/dispatch",
+  "/staff",
+  "/pending",
+  "/privacy",
+  "/terms",
+  "/cookies",
+]);
 
 interface Position {
   x: number;
@@ -57,6 +73,8 @@ export function GateyVoiceWidget({
 }: {
   initialLanguage?: Lang;
 }) {
+  const router = useRouter();
+  const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [callState, setCallState] = useState<CallState>("idle");
   const [micMuted, setMicMuted] = useState(false);
@@ -255,6 +273,212 @@ export function GateyVoiceWidget({
     setOpen((prev) => !prev);
   }
 
+  async function refreshSnapshotAndNotify(client: PipecatClient | null) {
+    try {
+      const res = await fetch("/api/voqalize/snapshot", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const snap = (await res.json()) as {
+        summary?: string;
+        counts?: Record<string, number>;
+        parcels?: unknown[];
+        hostels?: string[];
+        role?: string;
+        approved?: boolean;
+      };
+      if (client) {
+        client.sendUIEvent("snapshot_updated", {
+          summary: snap.summary ?? "",
+          counts: snap.counts ?? {},
+          parcels: Array.isArray(snap.parcels) ? snap.parcels : [],
+          hostels: Array.isArray(snap.hostels) ? snap.hostels : [],
+          role: snap.role ?? null,
+          approved: typeof snap.approved === "boolean" ? snap.approved : null,
+        });
+      }
+    } catch {
+      // Ignore refresh failure cleanly.
+    }
+  }
+
+  async function handleUiCommand(data: UICommandData) {
+    const client = clientRef.current;
+    const payload =
+      data.payload && typeof data.payload === "object"
+        ? (data.payload as Record<string, unknown>)
+        : {};
+
+    if (data.command === "navigate_to") {
+      const route = typeof payload.route === "string" ? payload.route : "";
+      const label = typeof payload.label === "string" ? payload.label : route;
+      if (ALLOWED_ROUTES.has(route)) {
+        router.push(route);
+        toast({
+          variant: "info",
+          title: "Navigating",
+          description: `Opening ${label}.`,
+        });
+        client?.sendUIEvent("action_result", {
+          action: "navigate_to",
+          ok: true,
+          message: `Opened ${route}.`,
+        });
+      } else {
+        client?.sendUIEvent("action_result", {
+          action: "navigate_to",
+          ok: false,
+          message: `Route ${route} is not allowed.`,
+        });
+      }
+      return;
+    }
+
+    if (data.command === "switch_language") {
+      const nextLang: Lang = payload.language === "kn-IN" ? "kn-IN" : "en-IN";
+      await saveLanguage(nextLang);
+      client?.sendUIEvent("action_result", {
+        action: "switch_language",
+        ok: true,
+        message: `Language updated to ${nextLang}.`,
+      });
+      return;
+    }
+
+    if (data.command === "refresh_live_data") {
+      router.refresh();
+      await refreshSnapshotAndNotify(client);
+      return;
+    }
+
+    if (data.command === "book_delivery_slot") {
+      const parcelId =
+        typeof payload.parcel_id === "string" ? payload.parcel_id : "";
+      const startsAt =
+        typeof payload.starts_at === "string" ? payload.starts_at : "";
+      const endsAt =
+        typeof payload.ends_at === "string" ? payload.ends_at : "";
+      const slotLabel =
+        typeof payload.slot_label === "string" ? payload.slot_label : "slot";
+      const tracking =
+        typeof payload.tracking_number === "string"
+          ? payload.tracking_number
+          : "parcel";
+
+      if (!parcelId || !startsAt || !endsAt) {
+        client?.sendUIEvent("action_result", {
+          action: "book_delivery_slot",
+          ok: false,
+          message: "Missing parcel or slot details.",
+        });
+        return;
+      }
+
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { error } = await supabase.rpc("book_delivery_slot", {
+          p_parcel_id: parcelId,
+          p_starts_at: startsAt,
+          p_ends_at: endsAt,
+        });
+        if (error) {
+          toast({
+            variant: "error",
+            title: "Slot booking failed",
+            description: error.message,
+          });
+          client?.sendUIEvent("action_result", {
+            action: "book_delivery_slot",
+            ok: false,
+            message: error.message,
+          });
+          return;
+        }
+        toast({
+          variant: "success",
+          title: "Delivery slot booked",
+          description: `${tracking} scheduled for ${slotLabel}.`,
+        });
+        client?.sendUIEvent("action_result", {
+          action: "book_delivery_slot",
+          ok: true,
+          message: `${tracking} booked for ${slotLabel}.`,
+        });
+        router.refresh();
+        await refreshSnapshotAndNotify(client);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Could not book slot.";
+        client?.sendUIEvent("action_result", {
+          action: "book_delivery_slot",
+          ok: false,
+          message,
+        });
+      }
+      return;
+    }
+
+    if (data.command === "request_urgent_delivery") {
+      const parcelId =
+        typeof payload.parcel_id === "string" ? payload.parcel_id : "";
+      const tracking =
+        typeof payload.tracking_number === "string"
+          ? payload.tracking_number
+          : "parcel";
+
+      if (!parcelId) {
+        client?.sendUIEvent("action_result", {
+          action: "request_urgent_delivery",
+          ok: false,
+          message: "Missing parcel ID.",
+        });
+        return;
+      }
+
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { error } = await supabase.rpc("request_deliver_now", {
+          p_parcel_id: parcelId,
+        });
+        if (error) {
+          toast({
+            variant: "error",
+            title: "Urgent request failed",
+            description: error.message,
+          });
+          client?.sendUIEvent("action_result", {
+            action: "request_urgent_delivery",
+            ok: false,
+            message: error.message,
+          });
+          return;
+        }
+        toast({
+          variant: "success",
+          title: "Urgent handoff requested",
+          description: `${tracking} is marked Deliver Now.`,
+        });
+        client?.sendUIEvent("action_result", {
+          action: "request_urgent_delivery",
+          ok: true,
+          message: `${tracking} is now marked urgent Deliver Now.`,
+        });
+        router.refresh();
+        await refreshSnapshotAndNotify(client);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Could not request urgent handoff.";
+        client?.sendUIEvent("action_result", {
+          action: "request_urgent_delivery",
+          ok: false,
+          message,
+        });
+      }
+    }
+  }
+
   async function saveLanguage(nextLang: Lang) {
     setLanguage(nextLang);
     try {
@@ -349,6 +573,9 @@ export function GateyVoiceWidget({
             if (track.kind === "audio" && !participant?.local) {
               clearBotAudioTrack(track.id);
             }
+          },
+          onUICommand: (data) => {
+            void handleUiCommand(data);
           },
         },
       });
