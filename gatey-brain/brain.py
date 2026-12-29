@@ -274,13 +274,12 @@ Strict Security & Privacy Rules:
 
 class GateyBrain(GeminiBrain):
     def __init__(self) -> None:
-        model_override = os.environ.get("GEMINI_MODEL", "").strip()
+        model_override = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         kwargs: dict[str, Any] = {
             "client": genai.Client(api_key=os.environ["GEMINI_API_KEY"]),
             "system_instruction": SYSTEM_INSTRUCTION,
+            "model": model_override or "gemini-3.5-flash-lite",
         }
-        if model_override:
-            kwargs["model"] = model_override
         super().__init__(**kwargs)
 
         self.user_id: str | None = None
