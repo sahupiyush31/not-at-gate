@@ -46,6 +46,7 @@ export interface Profile {
   verification_status?: VerificationStatus;
   documents_submitted_at?: string | null;
   preferred_language?: "en-IN" | "kn-IN";
+  telegram_chat_id?: string | null;
   created_at: string;
   updated_at: string;
 }

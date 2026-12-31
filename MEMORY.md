@@ -105,3 +105,18 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Updated `POST /api/voqalize/connect` to include `snapshot` inside `session.init` so `gatey-brain/brain.py` answers live queries from memory in `<1 ms` (well under Voqalize's 20 ms tool budget) with zero extra secrets required in the Python container.
 - Upgraded `gatey-brain/brain.py` (`v0.2.0`) with `@needs_result_now` read tools (`get_live_summary`, `list_parcels`, `get_available_delivery_slots`, `get_app_help`), fast typed `Action` tools (`navigate_to_page`, `set_language`, `refresh_live_data`, `book_delivery_slot`, `request_urgent_delivery`), `on_rtvi` handlers for `snapshot_updated` / `action_result`, silent-turn spoken fallback in `respond()`, and optional `GEMINI_MODEL` env override (also documented in `gatey-brain/.env.example`).
 - Updated `src/components/voice/GateyVoiceWidget.tsx` to handle `RTVIEvent.UICommand` actions (`router.push` on allowlisted routes without dropping the call, language toggle, live snapshot refresh, and RLS-enforced Supabase RPCs for `book_delivery_slot` and `request_deliver_now` with toast & `action_result` feedback).
+
+### Phase 15 — Student Warehouse Reminder Notifications, Remove Outlook & Remove Resend
+- Added student warehouse reminder notifications:
+  - `src/lib/notifications/student-reminders.ts` + unit tests `src/lib/notifications/student-reminders.test.mjs` prioritizing urgent, 48h+, 24h+, and new active parcels kept in the student's hostel/PG warehouse (zero PINs exposed).
+  - `src/components/notifications/StudentReminderBell.tsx` mounted via a new `headerSlot` prop in `AppShell.tsx` with unread badge, persistent `localStorage` read state (`nag_read_reminders_<userId>`), mark-read actions, and optional opt-in browser `Notification` alerts.
+  - Added a prominent warehouse reminder banner and real-time arrival toast/browser alert inside `StudentDashboardClient.tsx`.
+- Removed Microsoft / Outlook (`azure`) OAuth sign-in from `src/app/(auth)/login/page.tsx`, `src/app/(auth)/login/layout.tsx`, and Gatey's login FAQ in `gatey-brain/brain.py`; Google OAuth is now the sole sign-in provider.
+- Removed **Resend** completely: uninstalled `resend` from `package.json`/`package-lock.json`, deleted `src/lib/notifications/resend.ts`, removed `sendNotificationEmail` calls from `src/app/api/hub/intake/route.ts` and `src/app/api/notifications/route.ts`, removed `RESEND_API_KEY` from `.env.example`, and updated `src/app/privacy/page.tsx` and project docs (`README.md`, `ARCHITECTURE.md`, `PRD.md`, `SECURITY.md`, `MEMORY.md`). Telegram Bot API remains available for optional staff hub alerts.
+
+### Phase 16 — Free Per-Student Telegram Bot Alerts (1-Tap Deep Link)
+- Added `supabase/migrations/0008_student_telegram_alerts.sql` adding `telegram_chat_id`, `telegram_connect_token` (unique partial index), and `telegram_connect_expires_at` to `public.profiles`, and revoking direct `authenticated`/`anon` updates on those columns.
+- Extended `src/lib/notifications/telegram.ts` with `sendTelegramMessage({ chatId, message })`.
+- Added `src/app/api/telegram/connect/route.ts` (`GET` status, `POST` CSPRNG 1-time 30-min deep link `https://t.me/<bot>?start=<token>`, `DELETE` disconnect) and `src/app/api/telegram/webhook/route.ts` (timing-safe `x-telegram-bot-api-secret-token` check, handles `/start <token>` and `/stop`).
+- Updated `src/app/api/hub/intake/route.ts` to send a free Telegram parcel arrival alert directly to the recipient student when linked (never includes the 4-digit PIN).
+- Added 1-tap **Connect** / **Disconnect** Telegram controls inside `StudentReminderBell.tsx` and `StudentDashboardClient.tsx`, and added `TELEGRAM_BOT_USERNAME` / `TELEGRAM_WEBHOOK_SECRET` to `.env.example`.

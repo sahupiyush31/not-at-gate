@@ -1,23 +1,32 @@
+interface TelegramMessageParams {
+  chatId: string;
+  message: string;
+}
+
 interface TelegramAlertParams {
   message: string;
 }
 
-/**
- * Sends a minimal operational alert to the configured staff Telegram chat.
- * Never include student PINs, full parcel histories, or unnecessary PII.
- */
-export async function sendTelegramStaffAlert({
-  message,
-}: TelegramAlertParams): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
+function isValidToken(token: string | undefined): token is string {
+  return Boolean(token && !token.includes("YOUR_BOT_TOKEN"));
+}
 
-  if (
-    !token ||
-    !chatId ||
-    token.includes("YOUR_BOT_TOKEN") ||
-    chatId === "-1000000000000"
-  ) {
+/**
+ * Sends a message to a specific Telegram chat ID.
+ * Never include student 4-digit PINs, passwords, OTPs, or private documents.
+ */
+export async function sendTelegramMessage({
+  chatId,
+  message,
+}: TelegramMessageParams): Promise<{
+  sent: boolean;
+  skipped?: boolean;
+  error?: string;
+}> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const cleanChatId = chatId.trim();
+
+  if (!isValidToken(token) || !cleanChatId || cleanChatId === "-1000000000000") {
     return { sent: false, skipped: true };
   }
 
@@ -28,7 +37,7 @@ export async function sendTelegramStaffAlert({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          chat_id: chatId,
+          chat_id: cleanChatId,
           text: message,
           disable_web_page_preview: true,
         }),
@@ -44,7 +53,25 @@ export async function sendTelegramStaffAlert({
   } catch (err) {
     return {
       sent: false,
-      error: err instanceof Error ? err.message : "Telegram alert failed",
+      error: err instanceof Error ? err.message : "Telegram send failed",
     };
   }
+}
+
+/**
+ * Sends a minimal operational alert to the configured staff Telegram chat.
+ * Never include student PINs, full parcel histories, or unnecessary PII.
+ */
+export async function sendTelegramStaffAlert({
+  message,
+}: TelegramAlertParams): Promise<{
+  sent: boolean;
+  skipped?: boolean;
+  error?: string;
+}> {
+  const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
+  if (!chatId || chatId === "-1000000000000") {
+    return { sent: false, skipped: true };
+  }
+  return sendTelegramMessage({ chatId, message });
 }

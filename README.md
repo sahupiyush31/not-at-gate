@@ -5,7 +5,7 @@ A free, real-time parcel intake and room handoff web app for hostels, PGs, and r
 ## Roles & Verification
 
 - **Landing / Guests (`/`):** Can browse Not At Gate and talk to **Gatey** (`guest` mode, zero private data access, rate-limited per IP).
-- **Student (`/dashboard`):** View incoming parcels, reveal 4-digit handoff PIN, book a 1-hour evening delivery window (5 PM–10 PM IST), or request an urgent drop. Requires **Student ID Card** (mandatory) and optional **Fee Receipt** / **Aadhaar Card**.
+- **Student (`/dashboard`):** View incoming parcels, receive in-app & optional browser **warehouse reminder notifications** when parcels are kept at their hostel/PG, reveal 4-digit handoff PIN, book a 1-hour evening delivery window (5 PM–10 PM IST), or request an urgent drop. Requires **Student ID Card** (mandatory) and optional **Fee Receipt** / **Aadhaar Card**.
 - **Warehouse Caretaker (`/hub`):** Log incoming packages by recipient email, monitor parcels open for more than 48 hours, and batch-dispatch to runners. Must be **18+** with mandatory **PAN Card** and **Aadhaar Card**.
 - **Delivery Runner (`/dispatch`):** View assigned drops (urgent requests pinned at the top) and complete handoffs by verifying the recipient's 4-digit PIN. Must be **18+** with mandatory **PAN Card** and **Aadhaar Card**.
 - **Super Admin (`/staff`):** Review uploaded KYC documents via 60s private signed URLs, approve or revoke users, assign roles (audited in `role_audit_log`), and manage hostel hubs.
@@ -23,9 +23,9 @@ A free, real-time parcel intake and room handoff web app for hostels, PGs, and r
 - Node.js `>=26.15.1` & Python `3.12+` (for `gatey-brain/`)
 - Next.js 15 (App Router, React 19, TypeScript)
 - Tailwind CSS v4 + `sakura-rain` + Framer Motion
-- Supabase (Google & Outlook OAuth, PostgreSQL, Row-Level Security, Private Storage, Realtime)
+- Supabase (Google OAuth, PostgreSQL, Row-Level Security, Private Storage, Realtime)
 - Voqalize (`@voqalize/client-transport`, `@voqalize/avatar`, `voqalize-agent-sdk[gemini]`)
-- Resend (transactional email) & Telegram Bot API (optional staff alerts)
+- Telegram Bot API (free per-student 1-tap parcel alerts + optional staff alerts) + in-app / optional browser warehouse reminders
 
 ## Local Setup
 
@@ -60,7 +60,7 @@ A free, real-time parcel intake and room handoff web app for hostels, PGs, and r
 - **Build Command:** `npm install && npm run build`
 - **Start Command:** `npm run start`
 - **Env Vars:** All variables from `.env.example` (including `VOQALIZE_AGENT_ID`, `VOQALIZE_SECRET_KEY`, `VOQALIZE_CORTEX_URL`).
-- **Supabase OAuth:** Set **Site URL** to your Render URL and add `<your-render-url>/auth/callback` under **Redirect URLs**. Enable **Google** and **Azure (Outlook)** providers.
+- **Supabase OAuth:** Set **Site URL** to your Render URL and add `<your-render-url>/auth/callback` under **Redirect URLs**. Enable the **Google** provider.
 
 ### 2. Gatey Brain Free Web Service (`gatey-brain`)
 - **Root Directory:** `gatey-brain`
@@ -76,5 +76,5 @@ A free, real-time parcel intake and room handoff web app for hostels, PGs, and r
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — System flow, folder structure, and Gatey architecture
 - [DESIGN.md](./DESIGN.md) — Visual palette, UI guidelines, and floating widget design
 - [SECURITY.md](./SECURITY.md) — Security posture, audit remediations, and Gatey security rules
-- [MEMORY.md](./MEMORY.md) — Full project changelog (Phases 1–12)
+- [MEMORY.md](./MEMORY.md) — Full project changelog (Phases 1–15)
 - [gatey-brain/README.md](./gatey-brain/README.md) — Gatey Python brain setup and deployment

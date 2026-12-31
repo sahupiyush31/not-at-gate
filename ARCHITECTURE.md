@@ -4,10 +4,10 @@
 - **Runtime:** Node.js `>=26.15.1` (pinned via `package.json`, `.node-version`, `.nvmrc`) + Python `3.12+` (`gatey-brain/`)
 - **Framework:** Next.js 15 (`App Router`, React 19, TypeScript)
 - **Styling & Animation:** Tailwind CSS v4 (iOS 26–inspired Liquid Glass over fixed `/logo.png` backdrop), `sakura-rain`, Framer Motion
-- **Backend & Database:** Supabase (Google & Outlook OAuth, PostgreSQL, Row-Level Security, Private Storage, Realtime, Security-Definer RPCs)
+- **Backend & Database:** Supabase (Google OAuth, PostgreSQL, Row-Level Security, Private Storage, Realtime, Security-Definer RPCs)
 - **Voice AI:** Voqalize self-hosted Cortex agent (`Gatey`, character `priya`) using `@voqalize/client-transport`, `@voqalize/avatar`, and `voqalize-agent-sdk[gemini]==0.18.0` (**Google Gemini**)
 - **Validation & Security:** Zod, Node `crypto` AES-256-GCM (PIN encryption), magic-byte JPEG/PDF validation, 60s signed Storage URLs, sliding-window rate limiter, HTTP security headers
-- **Notifications:** Resend (transactional email), Telegram Bot API (optional staff hub alerts)
+- **Notifications:** In-app & optional browser warehouse reminders (`student-reminders.ts` + `StudentReminderBell.tsx`), Telegram Bot API (optional staff hub alerts)
 - **Testing & Tooling:** Node built-in test runner (`node --test`), `tsc --noEmit`, ESLint (`next lint`), `python -m py_compile`
 
 ## 2. Folder & File Structure
@@ -24,7 +24,7 @@ src/
 │   ├── layout.tsx                        # Root layout, logo backdrop, SakuraCanvas, ConsentBanner, GateyVoiceWidget
 │   ├── page.tsx                          # Public landing page
 │   ├── not-found.tsx                     # Custom 404 page
-│   ├── (auth)/login/                     # Role selector + Google & Outlook OAuth sign-in
+│   ├── (auth)/login/                     # Role selector + Google OAuth sign-in
 │   ├── auth/callback/route.ts            # Public-origin-aware OAuth callback & role/KYC router
 │   ├── auth/confirmed/page.tsx           # "Email confirmed. You can login now" screen
 │   ├── (student)/dashboard/              # Resident parcel dashboard, PIN reveal, slot & urgent actions
@@ -38,7 +38,10 @@ src/
 │       ├── parcels/[id]/pin/route.ts     # Recipient-only PIN decryption (approved+7d check, rate limit)
 │       ├── verification/submit/route.ts  # Atomic upload -> metadata -> delete old files (rate limited)
 │       ├── verification/document/route.ts# Strict regex + RLS DB check + 60s signed URLs
-│       ├── notifications/route.ts        # DB-verified Resend + Telegram dispatcher (no open relay)
+│       ├── notifications/route.ts        # DB-verified Telegram staff alert dispatcher (no open relay)
+│       ├── telegram/
+│       │   ├── connect/route.ts          # 1-tap deep-link token generator & status API for students
+│       │   └── webhook/route.ts          # Secret-verified Telegram webhook (/start <token>, /stop)
 │       └── voqalize/
 │           ├── connect/route.ts          # Guest + authenticated sessions.connect proxy (sk_ server-only)
 │           └── language/route.ts         # Persists preferred_language (en-IN / kn-IN)
@@ -46,13 +49,15 @@ src/
 │   ├── dashboards/                       # Client consoles for Student, Caretaker, Runner, Admin, Pending
 │   ├── layout/                           # BrandMark (clickable logo), AppShell, SiteFooter
 │   ├── legal/                            # ConsentBanner & LegalPageShell
+│   ├── notifications/
+│   │   └── StudentReminderBell.tsx       # Header reminder bell dropdown + optional browser alert opt-in
 │   ├── ui/                               # SakuraCanvas, StatusBadge, ToastProvider
 │   └── voice/
 │       └── GateyVoiceWidget.tsx          # Global draggable Priya avatar widget (all pages + roles)
 ├── lib/
 │   ├── auth/require-role.ts              # Server-side role, approval & 7-day KYC guard
 │   ├── data/hostels.ts                   # Cached active hostels lookup (unstable_cache)
-│   ├── notifications/                    # resend.ts & telegram.ts helpers
+│   ├── notifications/                    # student-reminders.ts (+ test) & telegram.ts helpers
 │   ├── security/                         # pin.ts, kyc.ts, rate-limit.ts + *.test.mjs
 │   └── supabase/                         # Browser, Server, and Service-Role clients
 ├── middleware.ts                         # Refreshes Supabase session cookies when auth cookie exists
@@ -69,7 +74,7 @@ supabase/migrations/
 ```
 
 ## 3. Data & Request Flow
-1. **Auth & Approval Gate:** User signs in via Google/Outlook -> `/auth/callback` exchanges code -> `requireRole()`, API routes, **and** PostgreSQL RLS helpers enforce `isAccountApprovedAndCurrent` (`verification_status === 'approved'` and within 7 days). Unapproved/expired users are routed to `/pending`.
+1. **Auth & Approval Gate:** User signs in via Google -> `/auth/callback` exchanges code -> `requireRole()`, API routes, **and** PostgreSQL RLS helpers enforce `isAccountApprovedAndCurrent` (`verification_status === 'approved'` and within 7 days). Unapproved/expired users are routed to `/pending`.
 2. **KYC Upload & Atomic Cleanup:** User uploads JPEG/PDF documents on `/pending` -> `POST /api/verification/submit` validates magic bytes & 18+ age (staff), uploads new files first (rolls back on error), updates DB, and deletes old files only after success.
 3. **Admin Review & Audit:** Super Admin reviews `/staff` via 60s signed URLs (`GET /api/verification/document`), approves/revokes roles (recorded in `public.role_audit_log`), and views aggregate health (`admin_system_health`).
 4. **Parcel Handoff:** Caretaker logs parcel (`POST /api/hub/intake`) and dispatches to runner -> Student books slot or taps **Deliver Now!** -> Runner verifies 4-digit PIN (`verify_delivery_pin` RPC logs failed attempts as `delivery_attempted`).

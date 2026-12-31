@@ -1,11 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Bell, Eye, EyeOff } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/AppShell";
+import { StudentReminderBell } from "@/components/notifications/StudentReminderBell";
 import { StatusBadge, UrgentBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
+import {
+  buildStudentReminders,
+  formatWarehouseAge,
+} from "@/lib/notifications/student-reminders";
 import type {
   DeliverySlot,
   Hostel,
@@ -100,6 +105,17 @@ export function StudentDashboardClient({
   const [selectedSlotByParcel, setSelectedSlotByParcel] = useState<
     Record<string, string>
   >({});
+  const [readReminderIds, setReadReminderIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [browserPermission, setBrowserPermission] = useState<
+    NotificationPermission | "unsupported"
+  >("unsupported");
+  const [telegramConnected, setTelegramConnected] = useState(false);
+  const [telegramConfigured, setTelegramConfigured] = useState(false);
+  const [telegramBusy, setTelegramBusy] = useState(false);
+
+  const storageKey = `nag_read_reminders_${userId}`;
 
   const hostelMap = useMemo(
     () => new Map(hostels.map((h) => [h.id, h])),
@@ -107,6 +123,150 @@ export function StudentDashboardClient({
   );
 
   const eveningWindows = useMemo(() => getUpcomingEveningSlotsIst(), []);
+  const reminders = useMemo(
+    () => buildStudentReminders(parcels, slots, hostels),
+    [parcels, slots, hostels]
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setBrowserPermission(
+      "Notification" in window ? Notification.permission : "unsupported"
+    );
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          setReadReminderIds(
+            new Set(parsed.filter((v): v is string => typeof v === "string"))
+          );
+        }
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [storageKey]);
+
+  function persistReadIds(next: Set<string>) {
+    setReadReminderIds(next);
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify([...next]));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function handleMarkReminderRead(id: string) {
+    if (readReminderIds.has(id)) return;
+    const next = new Set(readReminderIds);
+    next.add(id);
+    persistReadIds(next);
+  }
+
+  function handleMarkAllRemindersRead() {
+    const next = new Set(readReminderIds);
+    for (const r of reminders) {
+      next.add(r.id);
+    }
+    persistReadIds(next);
+  }
+
+  async function handleEnableBrowserAlerts() {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    try {
+      const permission = await Notification.requestPermission();
+      setBrowserPermission(permission);
+      if (permission === "granted") {
+        toast({
+          variant: "success",
+          title: "Browser reminders enabled",
+          description:
+            "You'll get a reminder alert when a parcel arrives at your hostel warehouse.",
+        });
+      }
+    } catch {
+      // Ignore permission errors.
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/telegram/connect", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (data: { connected?: boolean; botConfigured?: boolean } | null) => {
+          if (!active || !data) return;
+          setTelegramConnected(Boolean(data.connected));
+          setTelegramConfigured(Boolean(data.botConfigured));
+        }
+      )
+      .catch(() => {
+        // Ignore status check failures.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleConnectTelegram() {
+    setTelegramBusy(true);
+    try {
+      const res = await fetch("/api/telegram/connect", { method: "POST" });
+      const data = (await res.json()) as {
+        deepLink?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.deepLink) {
+        toast({
+          variant: "error",
+          title: "Telegram unavailable",
+          description: data.error ?? "Unable to create Telegram connect link.",
+        });
+        return;
+      }
+      window.open(data.deepLink, "_blank", "noopener,noreferrer");
+      toast({
+        variant: "info",
+        title: "Tap Start in Telegram",
+        description:
+          "Press Start in the Telegram chat that opened to finish linking free parcel alerts.",
+      });
+    } catch (err) {
+      toast({
+        variant: "error",
+        title: "Telegram error",
+        description:
+          err instanceof Error ? err.message : "Unable to open Telegram.",
+      });
+    } finally {
+      setTelegramBusy(false);
+    }
+  }
+
+  async function handleDisconnectTelegram() {
+    setTelegramBusy(true);
+    try {
+      const res = await fetch("/api/telegram/connect", { method: "DELETE" });
+      if (res.ok) {
+        setTelegramConnected(false);
+        toast({
+          variant: "info",
+          title: "Telegram disconnected",
+          description: "You will no longer receive Telegram parcel alerts.",
+        });
+      }
+    } finally {
+      setTelegramBusy(false);
+    }
+  }
+
+  function handleSelectReminderParcel(parcelId: string) {
+    const el = document.getElementById(`parcel-card-${parcelId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
 
   useEffect(() => {
     const supabase = createClient();
@@ -128,9 +288,30 @@ export function StudentDashboardClient({
               created,
               ...prev.filter((p) => p.id !== created.id),
             ]);
+            const hostelName =
+              hostels.find((h) => h.id === created.hostel_id)?.name ??
+              "your hostel warehouse";
             setAnnouncement(
-              `New parcel ${created.tracking_number} logged at your hostel hub.`
+              `New parcel ${created.tracking_number} logged at ${hostelName}.`
             );
+            toast({
+              variant: "info",
+              title: "Parcel arrived at warehouse",
+              description: `${created.tracking_number} is kept at ${hostelName} for Room ${created.room_label}.`,
+            });
+            if (
+              typeof window !== "undefined" &&
+              "Notification" in window &&
+              Notification.permission === "granted"
+            ) {
+              try {
+                new Notification("Not At Gate — Parcel waiting", {
+                  body: `${created.tracking_number} is kept in the warehouse of ${hostelName}. Open your dashboard to schedule delivery.`,
+                });
+              } catch {
+                // Ignore browser notification errors.
+              }
+            }
           } else if (payload.eventType === "UPDATE") {
             const updated = payload.new as Parcel;
             setParcels((prev) =>
@@ -188,7 +369,7 @@ export function StudentDashboardClient({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [userId]);
+  }, [userId, hostels, toast]);
 
   async function handleRevealPin(parcelId: string) {
     if (pins[parcelId]) {
@@ -333,15 +514,72 @@ export function StudentDashboardClient({
     (p) => p.status === "delivered" || p.status === "cancelled"
   );
 
+  const warehouseReminders = reminders.filter(
+    (r) => !r.hasBookedSlot && r.status !== "in_transit"
+  );
+
   return (
     <AppShell
       email={email}
       role={role}
       realtimeConnected={realtimeConnected}
+      headerSlot={
+        <StudentReminderBell
+          reminders={reminders}
+          readIds={readReminderIds}
+          onMarkRead={handleMarkReminderRead}
+          onMarkAllRead={handleMarkAllRemindersRead}
+          onSelectParcel={handleSelectReminderParcel}
+          browserPermission={browserPermission}
+          onEnableBrowserAlerts={() => void handleEnableBrowserAlerts()}
+          telegramConnected={telegramConnected}
+          telegramConfigured={telegramConfigured}
+          telegramBusy={telegramBusy}
+          onConnectTelegram={() => void handleConnectTelegram()}
+          onDisconnectTelegram={() => void handleDisconnectTelegram()}
+        />
+      }
     >
       <div className="sr-only" aria-live="polite">
         {announcement}
       </div>
+
+      {warehouseReminders.length > 0 ? (
+        <div
+          role="status"
+          className="mb-5 flex flex-col gap-3 rounded-2xl border border-[#7a3e22]/30 bg-[#f7f2ea]/95 px-4 py-3.5 text-[#3b2114] shadow-sm sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <Bell
+              className="mt-0.5 h-4 w-4 shrink-0 text-[#7a3e22]"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="text-xs font-semibold text-[#3b2114]">
+                Warehouse Reminder: {warehouseReminders.length} parcel
+                {warehouseReminders.length === 1 ? "" : "s"} waiting for you
+              </p>
+              <p className="mt-0.5 text-xs text-[#5c3a28]">
+                {warehouseReminders[0].trackingNumber} is kept at{" "}
+                <span className="font-medium">
+                  {warehouseReminders[0].hostelName}
+                </span>{" "}
+                ({formatWarehouseAge(warehouseReminders[0].ageHours)}). Book a
+                5 PM–10 PM IST slot or request Deliver Now!
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              handleSelectReminderParcel(warehouseReminders[0].parcelId)
+            }
+            className="shrink-0 rounded-full bg-[#7a3e22] px-3.5 py-1.5 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
+          >
+            View Parcel
+          </button>
+        </div>
+      ) : null}
 
       <div className="liquid-glass flex flex-col justify-between gap-4 rounded-3xl p-6 sm:flex-row sm:items-end">
         <div>
@@ -402,6 +640,7 @@ export function StudentDashboardClient({
             return (
               <div
                 key={parcel.id}
+                id={`parcel-card-${parcel.id}`}
                 className={`py-6 ${
                   parcel.urgent_requested_at
                     ? "border-l-2 border-l-[#b42318] pl-4"

@@ -84,7 +84,7 @@ APP_FAQ: dict[str, str] = {
         "Delivery Runner (/dispatch), and Super Admin (/staff). New sign-ups start as pending on /pending."
     ),
     "login": (
-        "Sign in on /login using Google or Outlook OAuth after picking your role "
+        "Sign in on /login using Google OAuth after picking your role "
         "(Student, Delivery Runner, Caretaker, or Super Admin)."
     ),
     "privacy": (

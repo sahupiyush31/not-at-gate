@@ -19,12 +19,14 @@ interface AppShellProps {
   email: string;
   role: UserRole;
   realtimeConnected?: boolean;
+  headerSlot?: React.ReactNode;
   children: React.ReactNode;
 }
 
 export function AppShell({
   email,
   role,
+  headerSlot,
   children,
 }: AppShellProps) {
   const router = useRouter();
@@ -48,7 +50,9 @@ export function AppShell({
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <BrandMark />
 
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-4">
+            {headerSlot}
+
             <div className="hidden text-right sm:block">
               <p className="max-w-[200px] truncate text-xs font-medium text-[#3b2114]">
                 {email}

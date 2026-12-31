@@ -11,14 +11,15 @@
 ## 3. Target Users & Roles
 Every new user starts with access restricted (**Approval Pending**) until the Super Admin verifies their uploaded documents and approves their role:
 1. **Landing Visitors / Guests (`/`):** Can explore Not At Gate and talk to **Gatey** (safe guest mode, rate-limited per IP, zero private data access).
-2. **Students (`/dashboard`):** Receives parcel arrival alerts, views encrypted 4-digit handoff PINs, books 1-hour evening delivery windows (5 PM–10 PM IST), or triggers an urgent **Deliver Now!** request.
+2. **Students (`/dashboard`):** Receives in-app & optional browser warehouse reminder notifications, views encrypted 4-digit handoff PINs, books 1-hour evening delivery windows (5 PM–10 PM IST), or triggers an urgent **Deliver Now!** request.
 3. **Warehouse Caretakers (`/hub`):** Staff (18+) assigned to one or more hostel/PG hubs. Logs incoming parcels by recipient email, monitors >48h unattended packages, and batch-dispatches parcels to delivery runners.
 4. **Delivery Runners (`/dispatch`):** Staff (18+) assigned to hostels. Views live prioritized delivery queues (urgent requests pinned at the top), sees booked time windows, and completes handoffs by verifying the recipient's 4-digit PIN.
 5. **Super Admins (`/staff`):** Reviews uploaded KYC documents, approves or revokes accounts, assigns roles (logged in `role_audit_log`), creates hostel/PG hubs, assigns staff to hubs, and views aggregate operational health.
 6. **Approval Pending (`/pending`):** Strict holding gate shown to all unapproved or 7-day-expired users until approved by the Super Admin.
 
 ## 4. Core Features
-- **Google & Outlook OAuth Sign-In:** Passwordless sign-in with 4 role options on `/login` and `/auth/confirmed` confirmation screen.
+- **Google OAuth Sign-In:** Passwordless Google sign-in with 4 role options on `/login` and `/auth/confirmed` confirmation screen.
+- **Warehouse Reminder Notifications:** Real-time reminder bell dropdown, unread counter, warehouse reminder banner, and optional opt-in browser pop-up alerts on `/dashboard` reminding students about parcels kept in their hostel/PG warehouse (prioritizing urgent, 48h+, 24h+, and new arrivals; never exposing PINs).
 - **Strict KYC Verification & 7-Day Renewal:**
   - **Students:** Mandatory **Student ID Card**; optional **Current Course Fee Receipt** and **Aadhaar Card** (JPEG/PDF, max 5 MB).
   - **Runners & Caretakers:** Must be **18+** (DOB + confirmation) with mandatory **PAN Card** and **Aadhaar Card** (JPEG/PDF, max 5 MB).

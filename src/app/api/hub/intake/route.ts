@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { isAccountApprovedAndCurrent } from "@/lib/auth/require-role";
 import { encryptPin, generatePin } from "@/lib/security/pin";
 import { checkRateLimit } from "@/lib/security/rate-limit";
-import { sendNotificationEmail } from "@/lib/notifications/resend";
-import { sendTelegramStaffAlert } from "@/lib/notifications/telegram";
+import {
+  sendTelegramMessage,
+  sendTelegramStaffAlert,
+} from "@/lib/notifications/telegram";
 import type { Profile } from "@/types/database";
 
 const intakeSchema = z.object({
@@ -120,19 +122,35 @@ export async function POST(request: Request) {
     .eq("id", hostelId)
     .single<{ name: string }>();
 
-  // Fire-and-forget notifications; database state is authoritative.
-  await Promise.allSettled([
-    sendNotificationEmail({
-      to: studentEmail.toLowerCase(),
-      event: "parcel_received",
-      trackingNumber,
-      hostelName: hostel?.name,
-      idempotencyKey: `intake-${parcelId}`,
-    }),
+  // Fire-and-forget Telegram alerts (staff hub + linked student, never includes 4-digit PIN).
+  const alertTasks: Promise<unknown>[] = [
     sendTelegramStaffAlert({
       message: `📦 New parcel logged at ${hostel?.name ?? "Hostel Hub"} (${trackingNumber}). Ready for dispatch.`,
     }),
-  ]);
+  ];
+
+  try {
+    const serviceClient = createServiceRoleClient();
+    const { data: recipient } = await serviceClient
+      .from("profiles")
+      .select("telegram_chat_id")
+      .eq("email", studentEmail.toLowerCase())
+      .single<{ telegram_chat_id: string | null }>();
+
+    if (recipient?.telegram_chat_id) {
+      const safeHostel = hostel?.name ?? "your hostel warehouse";
+      alertTasks.push(
+        sendTelegramMessage({
+          chatId: recipient.telegram_chat_id,
+          message: `📦 Parcel waiting! ${trackingNumber} is kept in the warehouse of ${safeHostel} (Room ${roomLabel}). Open Not At Gate to book a 5 PM–10 PM IST slot or tap Deliver Now! (Your 4-digit PIN stays only inside the app.)`,
+        })
+      );
+    }
+  } catch {
+    // Do not fail intake if optional student Telegram lookup fails.
+  }
+
+  await Promise.allSettled(alertTasks);
 
   return NextResponse.json({ parcelId }, { status: 201 });
 }

@@ -12,7 +12,7 @@ export default function PrivacyPolicyPage() {
     <LegalPageShell
       title="Privacy Policy"
       subtitle="Prepared in accordance with India's Digital Personal Data Protection (DPDP) Act, 2023."
-      lastUpdated="December 3, 2026"
+      lastUpdated="December 31, 2026"
     >
       <section>
         <h2 className="text-base font-semibold text-white">
@@ -87,8 +87,9 @@ export default function PrivacyPolicyPage() {
             Row-Level Security (RLS), and real-time status updates.
           </li>
           <li>
-            <strong>Transactional Email Provider (Resend / SMTP):</strong>{" "}
-            Delivers sign-in verification links/OTPs and parcel status alerts.
+            <strong>In-App &amp; Optional Browser Reminders:</strong> Reminds
+            students when a parcel is waiting in their hostel/PG warehouse
+            (tracking number and hostel name only—never 4-digit PINs).
           </li>
           <li>
             <strong>Telegram Bot API (Optional Staff Alerts):</strong> Sends

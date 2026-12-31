@@ -3,7 +3,6 @@ import { z } from "zod";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { isAccountApprovedAndCurrent } from "@/lib/auth/require-role";
 import { checkRateLimit } from "@/lib/security/rate-limit";
-import { sendNotificationEmail } from "@/lib/notifications/resend";
 import { sendTelegramStaffAlert } from "@/lib/notifications/telegram";
 import type { Parcel, Profile } from "@/types/database";
 
@@ -103,18 +102,6 @@ export async function POST(request: Request) {
       .eq("id", parcel.hostel_id)
       .single<{ name: string }>();
 
-    tasks.push(
-      sendNotificationEmail({
-        to: profile.email,
-        event: data.event,
-        trackingNumber: parcel.tracking_number,
-        hostelName: hostel?.name,
-        slotWindow:
-          data.event === "slot_confirmed" ? data.slotWindow : undefined,
-        idempotencyKey: `${data.event}-${parcel.id}`,
-      })
-    );
-
     if (data.event === "urgent_acknowledged") {
       const safeTracking = parcel.tracking_number.slice(0, 60);
       const safeHostel = (hostel?.name ?? "Hostel Hub").slice(0, 80);
@@ -135,24 +122,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Verify runner assignment and delivered status; derive recipientEmail from DB.
+    // Verify runner assignment and delivered status.
     const { data: parcel } = await supabase
       .from("parcels")
-      .select("id, runner_id, hostel_id, tracking_number, recipient_email, status")
+      .select("id, runner_id, status")
       .eq("id", data.parcelId)
       .eq("runner_id", user.id)
       .eq("status", "delivered")
-      .single<
-        Pick<
-          Parcel,
-          | "id"
-          | "runner_id"
-          | "hostel_id"
-          | "tracking_number"
-          | "recipient_email"
-          | "status"
-        >
-      >();
+      .single<Pick<Parcel, "id" | "runner_id" | "status">>();
 
     if (!parcel) {
       return NextResponse.json(
@@ -160,22 +137,6 @@ export async function POST(request: Request) {
         { status: 404 }
       );
     }
-
-    const { data: hostel } = await supabase
-      .from("hostels")
-      .select("name")
-      .eq("id", parcel.hostel_id)
-      .single<{ name: string }>();
-
-    tasks.push(
-      sendNotificationEmail({
-        to: parcel.recipient_email,
-        event: "parcel_delivered",
-        trackingNumber: parcel.tracking_number,
-        hostelName: hostel?.name,
-        idempotencyKey: `parcel_delivered-${parcel.id}`,
-      })
-    );
   } else if (data.event === "staff_status_updated") {
     if (profile.role !== "super_admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -187,25 +148,17 @@ export async function POST(request: Request) {
       );
     }
 
-    // Verify target user exists in profiles and derive role label from DB.
+    // Verify target user exists in profiles.
     const serviceClient = createServiceRoleClient();
     const { data: targetProfile } = await serviceClient
       .from("profiles")
-      .select("email, role")
+      .select("email")
       .eq("email", data.recipientEmail.toLowerCase().trim())
-      .single<Pick<Profile, "email" | "role">>();
+      .single<Pick<Profile, "email">>();
 
     if (!targetProfile) {
       return NextResponse.json({ error: "Recipient not found" }, { status: 404 });
     }
-
-    tasks.push(
-      sendNotificationEmail({
-        to: targetProfile.email,
-        event: "staff_status_updated",
-        staffRoleLabel: targetProfile.role.replaceAll("_", " "),
-      })
-    );
   }
 
   await Promise.allSettled(tasks);

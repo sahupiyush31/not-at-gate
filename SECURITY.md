@@ -4,7 +4,7 @@ This document records the security architecture, audit findings from the pre-Gat
 
 ## Security Architecture Summary
 
-- **Authentication:** Passwordless Google & Outlook OAuth via Supabase Auth (`@supabase/ssr`). Session cookies are refreshed in `src/middleware.ts` and validated server-side with `supabase.auth.getUser()`.
+- **Authentication:** Passwordless Google OAuth via Supabase Auth (`@supabase/ssr`). Session cookies are refreshed in `src/middleware.ts` and validated server-side with `supabase.auth.getUser()`.
 - **Authorization & 7-Day KYC Gate:** Enforced in **three layers**:
   1. Server Component page guards (`requireRole()` in `src/lib/auth/require-role.ts`).
   2. API Route handlers (`isAccountApprovedAndCurrent(profile)` in `/api/hub/intake`, `/api/parcels/[id]/pin`, `/api/notifications`, `/api/verification/document`).

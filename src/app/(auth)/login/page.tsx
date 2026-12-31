@@ -56,13 +56,13 @@ function LoginContent() {
   const authError = searchParams.get("error");
 
   const [selectedRole, setSelectedRole] = useState<LoginOptionId | null>(null);
-  const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
+  const [loadingGoogle, setLoadingGoogle] = useState(false);
 
   const activeRoleOption = ROLE_OPTIONS.find((r) => r.id === selectedRole);
 
-  async function handleOAuth(provider: "google" | "azure") {
+  async function handleGoogleLogin() {
     if (!selectedRole) return;
-    setLoadingProvider(provider);
+    setLoadingGoogle(true);
     try {
       const supabase = createClient();
       const siteUrl = window.location.origin;
@@ -78,20 +78,16 @@ function LoginContent() {
         selectedRole !== "super_admin" ? `?role=${selectedRole}` : "";
 
       const { error } = await supabase.auth.signInWithOAuth({
-        provider,
+        provider: "google",
         options: {
           redirectTo: `${siteUrl}/auth/callback${roleQuery}`,
-          scopes: provider === "azure" ? "email" : undefined,
         },
       });
 
       if (error) {
         toast({
           variant: "error",
-          title:
-            provider === "google"
-              ? "Google sign-in failed"
-              : "Outlook sign-in failed",
+          title: "Google sign-in failed",
           description: error.message,
         });
       }
@@ -103,7 +99,7 @@ function LoginContent() {
           err instanceof Error ? err.message : "Unable to start sign-in",
       });
     } finally {
-      setLoadingProvider(null);
+      setLoadingGoogle(false);
     }
   }
 
@@ -135,7 +131,7 @@ function LoginContent() {
         </h1>
         <p className="mt-1.5 text-sm text-[#6b4430]">
           {selectedRole
-            ? "Continue with your Google or Outlook email account."
+            ? "Continue with your Google account."
             : "Select your account type to continue."}
         </p>
 
@@ -166,28 +162,14 @@ function LoginContent() {
             {/* Google OAuth */}
             <button
               type="button"
-              disabled={loadingProvider !== null}
-              onClick={() => handleOAuth("google")}
+              disabled={loadingGoogle}
+              onClick={handleGoogleLogin}
               className="flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-full bg-[#7a3e22] px-4 py-3 text-sm font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
             >
               <span>
-                {loadingProvider === "google"
+                {loadingGoogle
                   ? "Connecting to Google..."
                   : "Continue with Google"}
-              </span>
-            </button>
-
-            {/* Outlook / Microsoft OAuth */}
-            <button
-              type="button"
-              disabled={loadingProvider !== null}
-              onClick={() => handleOAuth("azure")}
-              className="liquid-glass-subtle flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-full px-4 py-3 text-sm font-semibold text-[#3b2114] transition hover:bg-white/85 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
-            >
-              <span>
-                {loadingProvider === "azure"
-                  ? "Connecting to Outlook..."
-                  : "Continue with Outlook"}
               </span>
             </button>
 
