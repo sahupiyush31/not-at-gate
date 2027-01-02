@@ -12,7 +12,7 @@ export default function PrivacyPolicyPage() {
     <LegalPageShell
       title="Privacy Policy"
       subtitle="Prepared in accordance with India's Digital Personal Data Protection (DPDP) Act, 2023."
-      lastUpdated="December 31, 2026"
+      lastUpdated="January 2, 2027"
     >
       <section>
         <h2 className="text-base font-semibold text-white">
@@ -97,8 +97,8 @@ export default function PrivacyPolicyPage() {
             student PINs).
           </li>
           <li>
-            <strong>Hosting Infrastructure (Vercel):</strong> Serves the web
-            application over encrypted HTTPS connections.
+            <strong>Hosting Infrastructure (Render):</strong> Serves the web
+            application and voice backend over encrypted HTTPS connections.
           </li>
         </ul>
       </section>

@@ -1,6 +1,15 @@
 interface TelegramMessageParams {
   chatId: string;
   message: string;
+  replyMarkup?: {
+    inline_keyboard: Array<
+      Array<{
+        text: string;
+        url?: string;
+        callback_data?: string;
+      }>
+    >;
+  };
 }
 
 interface TelegramAlertParams {
@@ -18,6 +27,7 @@ function isValidToken(token: string | undefined): token is string {
 export async function sendTelegramMessage({
   chatId,
   message,
+  replyMarkup,
 }: TelegramMessageParams): Promise<{
   sent: boolean;
   skipped?: boolean;
@@ -31,16 +41,21 @@ export async function sendTelegramMessage({
   }
 
   try {
+    const payload: Record<string, unknown> = {
+      chat_id: cleanChatId,
+      text: message,
+      disable_web_page_preview: true,
+    };
+    if (replyMarkup) {
+      payload.reply_markup = replyMarkup;
+    }
+
     const res = await fetch(
       `https://api.telegram.org/bot${token}/sendMessage`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: cleanChatId,
-          text: message,
-          disable_web_page_preview: true,
-        }),
+        body: JSON.stringify(payload),
       }
     );
 

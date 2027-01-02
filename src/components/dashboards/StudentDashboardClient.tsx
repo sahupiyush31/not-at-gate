@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bell, Eye, EyeOff, Settings, Store, X } from "lucide-react";
+import { Bell, CheckCircle2, Eye, EyeOff, ImageIcon, Settings, Store, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/AppShell";
 import { StudentReminderBell } from "@/components/notifications/StudentReminderBell";
@@ -82,6 +82,8 @@ export function StudentDashboardClient({
   const [phoneNumber, setPhoneNumber] = useState("");
   const [rollNumber, setRollNumber] = useState("");
   const [savingDefaults, setSavingDefaults] = useState(false);
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [photoLoading, setPhotoLoading] = useState<Record<string, boolean>>({});
 
   const storageKey = `nag_read_reminders_${userId}`;
 
@@ -234,6 +236,63 @@ export function StudentDashboardClient({
       setSettingsOpen(false);
     } finally {
       setSavingDefaults(false);
+    }
+  }
+
+  async function handleViewPhoto(parcelId: string) {
+    if (photoUrls[parcelId]) {
+      window.open(photoUrls[parcelId], "_blank", "noopener,noreferrer");
+      return;
+    }
+    setPhotoLoading((prev) => ({ ...prev, [parcelId]: true }));
+    try {
+      const res = await fetch(`/api/parcels/${parcelId}/photo`, {
+        cache: "no-store",
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        toast({
+          variant: "error",
+          title: "Photo unavailable",
+          description: data.error ?? "Unable to load parcel photo.",
+        });
+        return;
+      }
+      setPhotoUrls((prev) => ({ ...prev, [parcelId]: data.url! }));
+    } finally {
+      setPhotoLoading((prev) => ({ ...prev, [parcelId]: false }));
+    }
+  }
+
+  async function handleConfirmCollected(parcel: Parcel) {
+    setBusyParcelId(parcel.id);
+    try {
+      const res = await fetch(`/api/parcels/${parcel.id}/collected`, {
+        method: "POST",
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        toast({
+          variant: "error",
+          title: "Could not confirm collection",
+          description: data.error ?? "Please try again.",
+        });
+        return;
+      }
+      setParcels((prev) =>
+        prev.map((p) =>
+          p.id === parcel.id
+            ? { ...p, status: "delivered", delivered_at: new Date().toISOString() }
+            : p
+        )
+      );
+      toast({
+        variant: "success",
+        title: "Marked as collected",
+        description: `${parcel.tracking_number} is complete and staff have been notified.`,
+      });
+    } finally {
+      setBusyParcelId(null);
     }
   }
 
@@ -799,6 +858,36 @@ export function StudentDashboardClient({
                       {hostel?.name ?? "Hostel Hub"} &bull; Room{" "}
                       {parcel.room_label}
                     </p>
+                    {parcel.photo_storage_path ? (
+                      <div className="mt-2">
+                        {photoUrls[parcel.id] ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleViewPhoto(parcel.id)}
+                            className="overflow-hidden rounded-lg border border-[#d2bcae] bg-[#f7f2ea]"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={photoUrls[parcel.id]}
+                              alt={`Parcel ${parcel.tracking_number}`}
+                              className="h-16 w-24 object-cover"
+                            />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={Boolean(photoLoading[parcel.id])}
+                            onClick={() => void handleViewPhoto(parcel.id)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#d2bcae] bg-[#f7f2ea] px-2.5 py-1 text-[11px] font-medium text-[#7a3e22] transition hover:bg-white"
+                          >
+                            <ImageIcon className="h-3 w-3" aria-hidden="true" />
+                            {photoLoading[parcel.id]
+                              ? "Loading photo..."
+                              : "View parcel photo"}
+                          </button>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -966,6 +1055,15 @@ export function StudentDashboardClient({
                             Collect at Hub / Reception
                           </button>
                         )}
+                        <button
+                          type="button"
+                          disabled={busyParcelId === parcel.id}
+                          onClick={() => void handleConfirmCollected(parcel)}
+                          className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#7a3e22]/35 bg-[#fdfbf3] px-3 py-1.5 text-[11px] font-semibold text-[#7a3e22] transition hover:bg-[#f7f2ea] disabled:opacity-40"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          I collected it
+                        </button>
                       </div>
                     )}
                   </div>

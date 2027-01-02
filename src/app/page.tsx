@@ -16,9 +16,9 @@ const STEPS = [
   },
   {
     step: "02",
-    title: "Pick an evening window",
+    title: "Pick a custom delivery window",
     description:
-      "Choose a 1-hour slot between 5 PM and 10 PM, or tap Deliver Now when you need it urgently.",
+      "Choose any available date and 1-hour window in 15-minute increments, tap Deliver Now when urgent, or pick it up at the desk.",
   },
   {
     step: "03",
@@ -30,7 +30,26 @@ const STEPS = [
     step: "04",
     title: "Confirm with your 4-digit PIN",
     description:
-      "Share your private 4-digit PIN at your door to verify and complete the handoff.",
+      "Share your private 4-digit PIN at your door (or reception desk) to verify and complete the handoff.",
+  },
+];
+
+const FAQS = [
+  {
+    q: "What if I forget my 4-digit handoff PIN?",
+    a: "Your PIN is always available inside your authenticated My Parcels dashboard. Tap Reveal on your active parcel card anytime—for security, we never send PINs over email, Telegram, or voice calls.",
+  },
+  {
+    q: "Is Not At Gate really free?",
+    a: "Yes. Not At Gate is 100% free (₹0) for students, hostel caretakers, and campus runners with no delivery fees or hidden charges.",
+  },
+  {
+    q: "What if the caretaker is not at the desk?",
+    a: "When the desk reopens and logs your parcel, you'll receive a real-time dashboard alert (and a Telegram push notification if connected). You can then pick a custom delivery time or tap Collect at Hub / Reception.",
+  },
+  {
+    q: "Do you inspect or record package contents?",
+    a: "No. We only record courier tracking/AWB details, hostel/room routing labels, and an optional exterior parcel/AWB label photo so you can recognize your package. We never open parcels or store contents.",
   },
 ];
 
@@ -98,6 +117,11 @@ export default async function LandingPage() {
               How it works
             </a>
           </div>
+
+          <p className="mt-4 text-[11px] text-[#834b30]">
+            Hosted on free-tier infrastructure — app may take a moment to wake
+            up on first load.
+          </p>
         </div>
 
         <section
@@ -131,6 +155,32 @@ export default async function LandingPage() {
               </li>
             ))}
           </ol>
+        </section>
+
+        <section
+          id="faq"
+          className="liquid-glass mt-8 rounded-3xl p-6 sm:p-9"
+        >
+          <div className="max-w-xl">
+            <h2 className="text-2xl font-bold tracking-tight text-[#3b2114]">
+              Frequently asked questions
+            </h2>
+            <p className="mt-1.5 text-sm text-[#6b4430]">
+              Quick answers about PIN security, free access, and parcel privacy.
+            </p>
+          </div>
+          <dl className="mt-6 divide-y divide-[#ebd9cb]/80 border-t border-[#ebd9cb]/80">
+            {FAQS.map((item) => (
+              <div key={item.q} className="py-4">
+                <dt className="text-sm font-semibold text-[#3b2114]">
+                  {item.q}
+                </dt>
+                <dd className="mt-1 text-sm leading-relaxed text-[#5c3a28]">
+                  {item.a}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         <section className="liquid-glass mt-8 flex flex-col items-start justify-between gap-4 rounded-3xl p-6 sm:flex-row sm:items-center sm:p-7">

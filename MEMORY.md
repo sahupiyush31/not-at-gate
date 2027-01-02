@@ -143,3 +143,11 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Upgraded `gatey-brain/brain.py` (`v0.4.0`) and `src/lib/voqalize/snapshot.ts` into a **role-aware AI Delivery Concierge**: multi-turn custom scheduling (`check_delivery_availability` + confirmation-gated `book_delivery_slot`), proactive 48h+ forgotten-parcel rescue greeting, `request_self_pickup`, caretaker voice-assisted intake pre-fill (`prefill_intake_form`), runner next-stop tool (`get_next_delivery`), `needs_runner` filter, and zero PIN exposure.
 - Added **Voqalize Stage-compatible visual spotlights** (`src/components/stage/StageSpotlight.tsx`) using `data-stage-thing="..."` markup across Student, Caretaker, and Runner dashboards, driven by Gatey's existing `session.dispatch` / `onUICommand` (preserving `voqalize-agent-sdk==0.18.0` and `@voqalize/client-transport@0.5.0` with zero duplicate voice sessions).
 - Added minimal, role-specific **"Try asking Gatey..."** suggestion chips inside `GateyVoiceWidget.tsx`.
+
+### Phase 20 — CI/CD, Dependabot, Landing UX, Parcel Photos, "I collected it" & 30-Min Telegram Reminders ($0 Tier)
+- Added `.github/workflows/ci.yml` (`npm ci`, `typecheck`, `lint`, `build`, `test`) and `.github/dependabot.yml` (weekly npm updates).
+- Fixed `src/app/privacy/page.tsx` §4 hosting provider from **Vercel** to **Render**.
+- Updated `src/app/page.tsx` with a subtle Render free-tier cold-start note and a 4-item FAQ (forgotten PIN, free pricing, caretaker unavailable, package contents privacy), and added visible contact email (`piyushsahu4629@gmail.com`) in `src/components/layout/SiteFooter.tsx`.
+- Added `supabase/migrations/0011_parcel_photos_and_reminders.sql`: private `parcel-photos` storage bucket (5 MB, JPEG/PNG/WebP), `parcels.photo_storage_path`, `delivery_slots.reminder_sent_at`, and `confirm_parcel_collected(uuid)` RPC.
+- Added `POST/GET /api/parcels/[id]/photo` (magic-byte check + 60s signed URLs), `POST /api/parcels/[id]/collected` ("I collected it" + optional staff Telegram alert), and `GET/POST /api/telegram/reminders` (secret-verified 30-min reminder with 1-tap inline Telegram button, designed for free UptimeRobot/cron-job.org triggers).
+- Wired optional parcel photo capture in `CaretakerDashboardClient.tsx` and photo thumbnail + **I collected it** button in `StudentDashboardClient.tsx`.

@@ -109,6 +109,7 @@ export interface Parcel {
   urgent_requested_at: string | null;
   self_pickup_requested_at?: string | null;
   consolidation_group_id?: string | null;
+  photo_storage_path?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -124,6 +125,7 @@ export interface DeliverySlot {
   starts_at: string;
   ends_at: string;
   status: SlotStatus;
+  reminder_sent_at?: string | null;
   created_at: string;
 }
 

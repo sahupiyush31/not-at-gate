@@ -36,6 +36,12 @@ export function SiteFooter() {
           >
             Cookie Policy
           </Link>
+          <a
+            href="mailto:piyushsahu4629@gmail.com"
+            className="font-medium text-[#7a3e22] transition hover:text-[#5c2d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
+          >
+            Contact: piyushsahu4629@gmail.com
+          </a>
           <button
             type="button"
             onClick={openConsentPreferences}

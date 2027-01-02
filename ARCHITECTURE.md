@@ -33,7 +33,7 @@ src/
 │   ├── (caretaker)/hub/                  # Caretaker intake form, >48h radar, runner batch dispatch
 │   ├── (runner)/dispatch/                # Runner prioritized queue & 4-digit PIN keypad modal
 │   ├── (admin)/staff/                    # Super Admin KYC review, approvals, hubs, aggregate KPIs
-│   ├── pending/                          # Strict "Approval Pending" & 7-day KYC upload gate
+│   ├── pending/                          # Strict "Approval Pending" & 180-day KYC upload gate
 │   ├── privacy/ terms/ cookies/          # Legal & DPDP Act 2023 compliance pages
 │   └── api/
 │       ├── hub/
@@ -42,14 +42,20 @@ src/
 │       │   └── pickup/verify/route.ts    # Reception desk 4-digit self-pickup PIN verification
 │       ├── parcels/
 │       │   ├── [id]/pin/route.ts         # Recipient-only PIN decryption (approved+180d check, rate limit)
+│       │   ├── [id]/photo/route.ts       # Private parcel/AWB photo upload & 60s signed URL view
+│       │   ├── [id]/collected/route.ts   # Student "I collected it" confirmation + staff alert
 │       │   └── consolidate/route.ts      # Multi-parcel window consolidation with shared 4-digit PIN
+│       ├── scheduling/
+│       │   ├── availability/route.ts     # Live hostel operating hours, capacity & runner availability
+│       │   └── book/route.ts             # Custom IST date/time booking & rescheduling API
+│       ├── telegram/
+│       │   ├── connect/route.ts          # 1-tap deep-link token generator & status API for students
+│       │   ├── reminders/route.ts        # Secret-verified 30-min Telegram pre-delivery reminder endpoint
+│       │   └── webhook/route.ts          # Secret-verified Telegram webhook (/start <token>, /stop)
 │       ├── profile/defaults/route.ts     # Student default hostel, room, phone, and roll number settings
 │       ├── verification/submit/route.ts  # Atomic upload -> metadata -> delete old files (rate limited)
 │       ├── verification/document/route.ts# Strict regex + RLS DB check + 60s signed URLs
 │       ├── notifications/route.ts        # DB-verified Telegram staff alert dispatcher (no open relay)
-│       ├── telegram/
-│       │   ├── connect/route.ts          # 1-tap deep-link token generator & status API for students
-│       │   └── webhook/route.ts          # Secret-verified Telegram webhook (/start <token>, /stop)
 │       └── voqalize/
 │           ├── connect/route.ts          # Guest + authenticated sessions.connect proxy (sk_ server-only)
 │           └── language/route.ts         # Persists preferred_language (en-IN / kn-IN)
@@ -85,7 +91,9 @@ supabase/migrations/
 ├── 0006_kyc_7day_and_super_admin.sql     # 7-day documents_submitted_at & super_admin assignment
 ├── 0007_security_hardening.sql           # RLS 7-day KYC check, role_audit_log, PIN audit, preferred_language
 ├── 0008_student_telegram_alerts.sql      # telegram_chat_id + 1-time connect token columns
-└── 0009_semester_enhancements.sql        # 180-day KYC, SNPSU auto-approval, profile defaults, desk pickup & consolidation
+├── 0009_semester_enhancements.sql        # 180-day KYC, SNPSU auto-approval, profile defaults, desk pickup & consolidation
+├── 0010_flexible_scheduling_and_concierge.sql # Configurable hostel hours, capacity & custom IST scheduling RPC
+└── 0011_parcel_photos_and_reminders.sql  # Private parcel-photos bucket, confirm_parcel_collected RPC, reminder_sent_at
 ```
 
 ## 3. Data & Request Flow

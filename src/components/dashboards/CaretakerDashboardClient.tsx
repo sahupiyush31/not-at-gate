@@ -55,6 +55,7 @@ export function CaretakerDashboardClient({
   const [roomLabel, setRoomLabel] = useState("");
   const [trackingNumber, setTrackingNumber] = useState("");
   const [carrier, setCarrier] = useState("");
+  const [parcelPhoto, setParcelPhoto] = useState<File | null>(null);
   const [submittingIntake, setSubmittingIntake] = useState(false);
 
   const [recipientQuery, setRecipientQuery] = useState("");
@@ -179,6 +180,22 @@ export function CaretakerDashboardClient({
         return;
       }
 
+      if (parcelPhoto && data.parcelId) {
+        const fd = new FormData();
+        fd.append("photo", parcelPhoto);
+        const photoRes = await fetch(`/api/parcels/${data.parcelId}/photo`, {
+          method: "POST",
+          body: fd,
+        });
+        if (!photoRes.ok) {
+          toast({
+            variant: "info",
+            title: "Parcel logged (photo skipped)",
+            description: "The parcel was logged, but the photo could not be saved.",
+          });
+        }
+      }
+
       toast({
         variant: "success",
         title: "Parcel logged & PIN generated",
@@ -188,6 +205,7 @@ export function CaretakerDashboardClient({
       setRoomLabel("");
       setTrackingNumber("");
       setCarrier("");
+      setParcelPhoto(null);
     } catch (err) {
       toast({
         variant: "error",
@@ -608,6 +626,28 @@ export function CaretakerDashboardClient({
                 placeholder="AWB-904218"
                 className="mt-1.5 w-full rounded-lg border border-[#d2bcae] bg-[#f7f2ea] px-3 py-2.5 font-mono text-sm text-[#3b2114] placeholder:font-sans placeholder:text-[#834b30]/70 focus:border-[#7a3e22] focus:outline-none focus:ring-2 focus:ring-[#7a3e22]/25"
               />
+            </div>
+
+            <div>
+              <label
+                htmlFor="parcelPhoto"
+                className="block text-xs font-semibold text-[#3b2114]"
+              >
+                Parcel / AWB Photo (Optional)
+              </label>
+              <input
+                id="parcelPhoto"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                onChange={(e) => setParcelPhoto(e.target.files?.[0] ?? null)}
+                className="mt-1.5 block w-full rounded-lg border border-[#d2bcae] bg-[#f7f2ea] px-3 py-2 text-xs text-[#3b2114] file:mr-3 file:rounded-full file:border-0 file:bg-[#7a3e22] file:px-3 file:py-1 file:text-[11px] file:font-semibold file:text-[#fdfbf3]"
+              />
+              {parcelPhoto ? (
+                <p className="mt-1 text-[11px] text-[#6b4430]">
+                  Selected: {parcelPhoto.name} (stored privately for recipient)
+                </p>
+              ) : null}
             </div>
 
             <button
