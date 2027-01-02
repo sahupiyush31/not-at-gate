@@ -15,7 +15,7 @@ A free, real-time parcel intake and room handoff web app for hostels, PGs, and r
 
 - **Character & Face:** **Priya** — official portrait & live lip-synced WebGL 2 avatar loaded directly from Voqalize CDN via `@voqalize/avatar`.
 - **Global & Draggable:** Floating button visible on **every page** (including the landing page). Drag anywhere on screen; position persists in `localStorage`.
-- **Languages:** English (`en-IN`) and Kannada (`kn-IN`) with fixed greetings and saved preference (`profiles.preferred_language`).
+- **Languages:** Bilingual **English (`en-IN`) and Kannada (`kn-IN`)** on both listening (`audira-multi` STT supporting live code-switching) and speaking (`aurivox-1/priya` native voice), with a **scrollable live transcript bar** showing exact English/Kannada text for both user and Gatey turns, saved to `profiles.preferred_language`.
 - **Self-Hosted Brain (`gatey-brain/`):** Python service using `voqalize-agent-sdk[gemini]==0.18.0` (**Google Gemini** free tier) connected over Voqalize **Cortex**, with a built-in HTTP health server for free Render Web Service hosting.
 
 ## Tech Stack

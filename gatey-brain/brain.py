@@ -22,6 +22,7 @@ from voqalize.sdk import (
     serve,
 )
 from voqalize.sdk.gemini import GeminiBrain, needs_result_now
+from voqalize.sdk.wire import Config, SttConfig, TtsConfig
 
 load_dotenv()
 
@@ -74,10 +75,18 @@ APP_FAQ: dict[str, str] = {
         "Ask Gatey to request it for a specific parcel and confirm first."
     ),
     "verification": (
-        "All accounts require Super Admin approval before accessing dashboards. "
-        "Students must upload their ID Card (Aadhaar and Fee Receipt are optional). "
+        "Google accounts ending in @stud.snpsu.edu.in are automatically approved as Students. "
+        "Other students upload their ID Card (Aadhaar and Fee Receipt optional). "
         "Runners and Caretakers must upload both PAN and Aadhaar and confirm they are 18+. "
-        "KYC documents expire after 7 days and must be renewed on the /pending page."
+        "KYC verification remains valid for 180 days (one academic semester) and is renewed on /pending."
+    ),
+    "pickup": (
+        "Students can choose Collect at Hub / Reception on /dashboard to pick up parcels during the day. "
+        "Show your 4-digit PIN at the hostel desk and the caretaker verifies and marks it delivered immediately."
+    ),
+    "telegram": (
+        "On /dashboard, tap the bell icon and press Connect to link @NotAtGateBot for free Telegram arrival reminders. "
+        "Your 4-digit PIN is never sent over Telegram."
     ),
     "roles": (
         "Not At Gate has four roles: Student (/dashboard), Caretaker (/hub), "
@@ -181,6 +190,8 @@ class HelpTopicArgs(BaseModel):
         "language",
         "tracking",
         "free",
+        "pickup",
+        "telegram",
     ] = Field(description="FAQ topic to answer.")
 
 
@@ -243,7 +254,11 @@ class ActionResult(AppEvent, name="action_result"):
     message: str
 
 
-APP_EVENTS = AppEvents(SnapshotUpdated, ActionResult)
+class LanguageChanged(AppEvent, name="language_changed"):
+    language: Literal["en-IN", "kn-IN"]
+
+
+APP_EVENTS = AppEvents(SnapshotUpdated, ActionResult, LanguageChanged)
 
 
 SYSTEM_INSTRUCTION = """
@@ -253,7 +268,8 @@ Speed & Style:
 - Keep every reply short: 1 to 2 crisp sentences, answer first, then ask at most one short follow-up question.
 - Never use stiff menus or robotic lists. Vary phrasing naturally.
 - Never pretend to be a human.
-- Support English (en-IN) and Kannada (kn-IN), switching smoothly when requested or when the user speaks Kannada.
+- Support English (en-IN) and Kannada (kn-IN), including natural Kannada-English code-switching.
+- When the user speaks Kannada or asks in Kannada (e.g. "ನನ್ನ ಪಾರ್ಸೆಲ್ ಇದೆಯಾ?", "ಲಾಗಿನ್ ಪೇಜ್ ಓಪನ್ ಮಾಡು", "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ತೋರಿಸು", "ಸಂಜೆ ಏಳು ಗಂಟೆಗೆ ಬುಕ್ ಮಾಡು", "ಅರ್ಜೆಂಟ್ ಬೇಕು"), ALWAYS call the exact same tool (`get_live_summary`, `list_parcels`, `navigate_to_page`, `book_delivery_slot`, `request_urgent_delivery`, `refresh_live_data`, `get_app_help`) AND reply concisely in Kannada!
 
 Using Live Tools:
 - You have LIVE prefetched data for the user's verified session. Always call `get_live_summary` or `list_parcels` when asked about parcels, inventory, queue, or system health — never guess counts or say you aren't connected.
@@ -293,6 +309,24 @@ class GateyBrain(GeminiBrain):
             "hostels": [],
         }
         self._owed: str | None = None
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
+
+    def _language_config(self, lang: str) -> Config:
+        target = "kn-IN" if lang == "kn-IN" else "en-IN"
+        langs = ["kn", "en"] if target == "kn-IN" else ["en", "kn"]
+        return Config(
+            stt=SttConfig(model="audira-multi", languages=langs),
+            tts=TtsConfig(voice="aurivox-1/priya", language=target),
+        )
+
+    def _schedule_language_config(self, lang: str) -> None:
+        if not getattr(self, "session", None):
+            return
+        task = asyncio.create_task(
+            self.session.configure(self._language_config(lang))
+        )
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
 
     def _parcel_by_handle(self, handle: str) -> dict[str, Any] | None:
         target = handle.strip().lower()
@@ -310,6 +344,12 @@ class GateyBrain(GeminiBrain):
         self.approved = bool(init.get("approved", False))
         lang = str(init.get("preferred_language") or "en-IN")
         self.preferred_language = "kn-IN" if lang == "kn-IN" else "en-IN"
+
+        # Configure both STT (multilingual Kannada + English) and TTS (Priya's native voice).
+        try:
+            await session.configure(self._language_config(self.preferred_language))
+        except Exception:
+            pass
 
         snap = init.get("snapshot")
         if isinstance(snap, dict):
@@ -450,6 +490,7 @@ class GateyBrain(GeminiBrain):
         """Switch the widget and profile language to English (en-IN) or Kannada (kn-IN).
         Speak your confirmation in the new language."""
         self.preferred_language = args.language
+        self._schedule_language_config(args.language)
         self.session.dispatch(SwitchLanguage(language=args.language))
         lang_name = "Kannada" if args.language == "kn-IN" else "English"
         self._owed = (
@@ -539,6 +580,11 @@ class GateyBrain(GeminiBrain):
         elif isinstance(event, ActionResult):
             status = "succeeded" if event.ok else "failed"
             self.append_note(f"App action {event.action} {status}: {event.message}")
+        elif isinstance(event, LanguageChanged):
+            self.preferred_language = event.language
+            self._schedule_language_config(event.language)
+            lang_name = "Kannada" if event.language == "kn-IN" else "English"
+            self.append_note(f"User switched UI language to {lang_name} ({event.language}). Reply in {lang_name}.")
 
     async def respond(self, session: Session) -> AsyncGenerator[Any, None]:
         self._owed = None
@@ -603,7 +649,7 @@ async def main() -> None:
     api_key = os.environ["VOQALIZE_AGENT_SECRET"]
     await serve(
         GateyBrain,
-        version="0.2.0",
+        version="0.3.0",
         cortex_url=cortex_url,
         api_key=api_key,
     )

@@ -131,3 +131,9 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Upgraded `src/lib/security/pin.ts` to versioned AES-256-GCM ciphertexts (`v1:<iv>:<tag>:<ciphertext>`) with legacy dot-format decryption and `PIN_ENCRYPTION_KEYS` zero-downtime rotation.
 - Added native Next.js 15 PWA support (`src/app/manifest.ts`, `public/sw.js`, `src/components/pwa/ServiceWorkerRegistrar.tsx` wired into `src/app/layout.tsx`).
 - Verified `npm.cmd test` (`19/19` passed), `typecheck` (`0`), `lint` (`No ESLint warnings or errors`), and ran `0009_semester_enhancements.sql` in Supabase (preserving `p_assignment_role default null` to match `0007_security_hardening.sql`).
+
+### Phase 18 — Full Bilingual Kannada Voice (`audira-multi` + `aurivox-1/priya`) & Scrollable Live Transcript Bar
+- Configured both Voqalize audio legs in `src/app/api/voqalize/connect/route.ts` and `gatey-brain/brain.py` (`v0.3.0`): `stt: audira-multi` (`["kn", "en"]` / `["en", "kn"]`) and `tts: aurivox-1/priya` (`kn-IN` / `en-IN`), enabling Kannada + English speech recognition, live code-switching, and mid-call switching via `session.configure(...)`.
+- Added Kannada command examples to `SYSTEM_INSTRUCTION` so Gatey invokes the same live tools when instructed in Kannada, and refreshed `APP_FAQ` for 180-day semester KYC, `@stud.snpsu.edu.in` auto-approval, desk self-pickup, and Telegram alerts (`@NotAtGateBot`).
+- Added a compact, **scrollable live transcript/chat bar** inside `src/components/voice/GateyVoiceWidget.tsx` (`onUserTranscript` + `onBotOutput`) displaying exact English or Kannada script for earlier user turns and Gatey's live replies, with `language_changed` mid-call sync to the brain.
+- Updated `README.md`, `ARCHITECTURE.md`, `PRD.md`, and `MEMORY.md`.

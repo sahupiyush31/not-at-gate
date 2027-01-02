@@ -95,6 +95,7 @@ supabase/migrations/
 4. **Parcel Handoff:** Caretaker logs parcel (`POST /api/hub/intake`) and dispatches to runner -> Student books slot or taps **Deliver Now!** -> Runner verifies 4-digit PIN (`verify_delivery_pin` RPC logs failed attempts as `delivery_attempted`).
 
 ## 4. Gatey Voice AI Architecture (Self-Hosted Voqalize + Google Gemini)
-- **Voqalize Agent:** `Gatey` (`06b3171e-034f-7ab4-8000-f9fe4c8c00e4`), Org `hq8OZfCR`, character `priya`, languages `en-IN` / `kn-IN`, `recording: false`.
+- **Voqalize Agent:** `Gatey` (`06b3171e-034f-7ab4-8000-f9fe4c8c00e4`), Org `hq8OZfCR`, character `priya`, voice `aurivox-1/priya`, multilingual STT `audira-multi` (`["en", "kn"]` / `["kn", "en"]`), `recording: false`.
+- **Live Transcript & Actions:** `GateyVoiceWidget` renders a scrollable live transcript bar (`onUserTranscript` + `onBotOutput` preserving English/Kannada script verbatim), sends `language_changed` on mid-call toggle, and handles `onUICommand` navigation/RPC actions.
 - **Flow:** Browser (`GateyVoiceWidget` in `layout.tsx`) -> `POST /api/voqalize/connect` (rate-limited per user or per IP for guests; sets `init` strictly from server session) -> Voqalize Runtime -> Cortex WSS relay -> `gatey-brain/brain.py` (`GeminiBrain`, HTTP health server on `$PORT`).
 - **Zero-Secret Rule:** `gatey-brain` never holds `SUPABASE_SERVICE_ROLE_KEY` or `PIN_ENCRYPTION_KEY`, scrubs spoken 4+ digit runs (English & Kannada), and never reads or accepts PINs/OTPs/passwords. See [SECURITY.md](./SECURITY.md).

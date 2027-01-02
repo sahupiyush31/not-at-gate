@@ -83,14 +83,23 @@ export function GateyVoiceWidget({
   const [language, setLanguage] = useState<Lang>(initialLanguage);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [healthHint, setHealthHint] = useState<string | null>(null);
+interface TranscriptMessage {
+  id: string;
+  role: "user" | "bot";
+  text: string;
+}
+
   const [priyaStill, setPriyaStill] = useState<string | null>(null);
   const [liveClient, setLiveClient] = useState<PipecatClient | null>(null);
   const [pos, setPos] = useState<Position | null>(null);
+  const [messages, setMessages] = useState<TranscriptMessage[]>([]);
+  const [interimUserText, setInterimUserText] = useState("");
 
   const clientRef = useRef<PipecatClient | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioDetachRef = useRef<(() => void) | null>(null);
   const mediaStopRef = useRef<(() => void) | null>(null);
+  const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -154,6 +163,11 @@ export function GateyVoiceWidget({
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
+
+  // Auto-scroll the transcript bar when new messages arrive.
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, interimUserText]);
 
   // Show non-intrusive status micro-copy if WebRTC negotiation exceeds 3 seconds.
   useEffect(() => {
@@ -495,6 +509,11 @@ export function GateyVoiceWidget({
   async function saveLanguage(nextLang: Lang) {
     setLanguage(nextLang);
     try {
+      clientRef.current?.sendUIEvent("language_changed", { language: nextLang });
+    } catch {
+      // Ignore if call is not ready yet.
+    }
+    try {
       await fetch("/api/voqalize/language", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -509,6 +528,8 @@ export function GateyVoiceWidget({
     setErrorMsg(null);
     setHealthHint(null);
     setSpeakerBlocked(false);
+    setMessages([]);
+    setInterimUserText("");
     setCallState("connecting");
 
     // Prime playback inside the user gesture so mobile/desktop browsers allow remote audio.
@@ -589,6 +610,46 @@ export function GateyVoiceWidget({
           },
           onUICommand: (data) => {
             void handleUiCommand(data);
+          },
+          onUserTranscript: (data) => {
+            const text = (data.text ?? "").trim();
+            if (!text) return;
+            if (data.final) {
+              setInterimUserText("");
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `u-${Date.now()}-${prev.length}`,
+                  role: "user",
+                  text,
+                },
+              ]);
+            } else {
+              setInterimUserText(text);
+            }
+          },
+          onBotOutput: (data) => {
+            const chunk = (data.text ?? "").trim();
+            if (!chunk) return;
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "bot") {
+                const separator =
+                  last.text.endsWith(" ") || chunk.startsWith(" ") ? "" : " ";
+                return [
+                  ...prev.slice(0, -1),
+                  { ...last, text: `${last.text}${separator}${chunk}` },
+                ];
+              }
+              return [
+                ...prev,
+                {
+                  id: `b-${Date.now()}-${prev.length}`,
+                  role: "bot",
+                  text: chunk,
+                },
+              ];
+            });
           },
         },
       });
@@ -712,6 +773,55 @@ export function GateyVoiceWidget({
                 character={CHARACTER}
                 className="h-full w-full"
               />
+            </div>
+          )}
+
+          {(messages.length > 0 || interimUserText || callState === "connected") && (
+            <div
+              role="log"
+              aria-live="polite"
+              aria-label="Gatey live conversation transcript"
+              className="mt-3 max-h-36 overflow-y-auto overscroll-contain rounded-xl border border-[#ebd9cb] bg-[#f7f2ea]/85 p-2.5 text-xs touch-auto select-text"
+            >
+              {messages.length === 0 && !interimUserText ? (
+                <p className="text-center text-[11px] text-[#834b30]">
+                  {language === "kn-IN"
+                    ? "ನಿಮ್ಮ ಮಾತು ಮತ್ತು Gatey ಉತ್ತರಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ..."
+                    : "What you say and Gatey's replies will appear here..."}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {messages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`flex ${
+                        msg.role === "user" ? "justify-end" : "justify-start"
+                      }`}
+                    >
+                      <div
+                        className={`max-w-[88%] rounded-xl px-2.5 py-1.5 leading-relaxed ${
+                          msg.role === "user"
+                            ? "bg-[#7a3e22] text-[#fdfbf3]"
+                            : "border border-[#ebd9cb] bg-[#fdfbf3] text-[#3b2114]"
+                        }`}
+                      >
+                        <span className="mb-0.5 block text-[9px] font-semibold uppercase tracking-wider opacity-70">
+                          {msg.role === "user" ? "You" : "Gatey"}
+                        </span>
+                        <span className="break-words">{msg.text}</span>
+                      </div>
+                    </div>
+                  ))}
+                  {interimUserText ? (
+                    <div className="flex justify-end">
+                      <div className="max-w-[88%] rounded-xl bg-[#7a3e22]/75 px-2.5 py-1.5 italic leading-relaxed text-[#fdfbf3]">
+                        <span className="break-words">{interimUserText}</span>
+                      </div>
+                    </div>
+                  ) : null}
+                  <div ref={transcriptEndRef} />
+                </div>
+              )}
             </div>
           )}
 
