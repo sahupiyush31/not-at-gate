@@ -248,7 +248,10 @@ export function RunnerDashboardClient({
         />
       </div>
 
-      <div className="liquid-glass mt-6 divide-y divide-[#ebd9cb]/80 rounded-3xl px-5 sm:px-6">
+      <div
+        data-stage-thing="runner-queue"
+        className="liquid-glass mt-6 divide-y divide-[#ebd9cb]/80 rounded-3xl px-5 sm:px-6"
+      >
         {filteredQueue.length === 0 ? (
           <div className="py-12 text-center">
             <h2 className="text-base font-semibold text-[#3b2114]">

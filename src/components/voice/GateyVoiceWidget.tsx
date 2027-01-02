@@ -12,6 +12,38 @@ import { listCharacters } from "@voqalize/avatar";
 import { Avatar } from "@voqalize/avatar/react";
 import { createClient as createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/ui/ToastProvider";
+import {
+  StageSpotlight,
+  type StageSpotlightState,
+} from "@/components/stage/StageSpotlight";
+
+const ROLE_SUGGESTIONS: Record<string, string[]> = {
+  student: [
+    "Where is my parcel?",
+    "Schedule my delivery for tomorrow.",
+    "Show my pending parcels.",
+    "Switch to Kannada.",
+  ],
+  caretaker: [
+    "Show unattended parcels.",
+    "Which parcels need runner assignment?",
+    "Help me register a parcel.",
+  ],
+  delivery_runner: [
+    "Show my next delivery.",
+    "Which deliveries are urgent?",
+    "Show my pending deliveries.",
+  ],
+  super_admin: [
+    "Show system health summary.",
+    "Switch to Kannada.",
+  ],
+  guest: [
+    "How does Not At Gate work?",
+    "Take me to login.",
+    "Switch to Kannada.",
+  ],
+};
 
 type CallState = "idle" | "connecting" | "connected" | "error";
 type Lang = "en-IN" | "kn-IN";
@@ -94,6 +126,8 @@ interface TranscriptMessage {
   const [pos, setPos] = useState<Position | null>(null);
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [interimUserText, setInterimUserText] = useState("");
+  const [userRole, setUserRole] = useState<string>("guest");
+  const [spotlight, setSpotlight] = useState<StageSpotlightState | null>(null);
 
   const clientRef = useRef<PipecatClient | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -168,6 +202,23 @@ interface TranscriptMessage {
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, interimUserText]);
+
+  // Fetch current user role for role-specific "Try asking Gatey..." suggestions when opened.
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    fetch("/api/voqalize/snapshot", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((snap: { role?: string } | null) => {
+        if (active && snap?.role) {
+          setUserRole(snap.role);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   // Show non-intrusive status micro-copy if WebRTC negotiation exceeds 3 seconds.
   useEffect(() => {
@@ -380,44 +431,91 @@ interface TranscriptMessage {
       return;
     }
 
-    if (data.command === "book_delivery_slot") {
+    if (data.command === "stage_highlight") {
+      const target = typeof payload.target === "string" ? payload.target : "";
+      const label =
+        typeof payload.label === "string" ? payload.label : "Look here";
+      const route = typeof payload.route === "string" ? payload.route : "";
+      if (route && ALLOWED_ROUTES.has(route)) {
+        router.push(route);
+      }
+      if (target) {
+        setSpotlight({ target, label });
+      }
+      client?.sendUIEvent("action_result", {
+        action: "stage_highlight",
+        ok: Boolean(target),
+        message: target ? `Highlighted ${target}.` : "No target provided.",
+      });
+      return;
+    }
+
+    if (data.command === "prefill_intake") {
+      router.push("/hub");
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent("nag:stage-prefill-intake", {
+            detail: {
+              roomLabel:
+                typeof payload.room_label === "string"
+                  ? payload.room_label
+                  : undefined,
+              hostelName:
+                typeof payload.hostel_name === "string"
+                  ? payload.hostel_name
+                  : undefined,
+              trackingNumber:
+                typeof payload.tracking_number === "string"
+                  ? payload.tracking_number
+                  : undefined,
+              carrier:
+                typeof payload.carrier === "string"
+                  ? payload.carrier
+                  : undefined,
+              recipientQuery:
+                typeof payload.recipient_query === "string"
+                  ? payload.recipient_query
+                  : undefined,
+            },
+          })
+        );
+      }, 350);
+      client?.sendUIEvent("action_result", {
+        action: "prefill_intake",
+        ok: true,
+        message: "Pre-filled intake form for caretaker review.",
+      });
+      return;
+    }
+
+    if (data.command === "request_self_pickup") {
       const parcelId =
         typeof payload.parcel_id === "string" ? payload.parcel_id : "";
-      const startsAt =
-        typeof payload.starts_at === "string" ? payload.starts_at : "";
-      const endsAt =
-        typeof payload.ends_at === "string" ? payload.ends_at : "";
-      const slotLabel =
-        typeof payload.slot_label === "string" ? payload.slot_label : "slot";
       const tracking =
         typeof payload.tracking_number === "string"
           ? payload.tracking_number
           : "parcel";
-
-      if (!parcelId || !startsAt || !endsAt) {
+      if (!parcelId) {
         client?.sendUIEvent("action_result", {
-          action: "book_delivery_slot",
+          action: "request_self_pickup",
           ok: false,
-          message: "Missing parcel or slot details.",
+          message: "Missing parcel ID.",
         });
         return;
       }
-
       try {
         const supabase = createSupabaseBrowserClient();
-        const { error } = await supabase.rpc("book_delivery_slot", {
+        const { error } = await supabase.rpc("request_self_pickup", {
           p_parcel_id: parcelId,
-          p_starts_at: startsAt,
-          p_ends_at: endsAt,
         });
         if (error) {
           toast({
             variant: "error",
-            title: "Slot booking failed",
+            title: "Self-pickup failed",
             description: error.message,
           });
           client?.sendUIEvent("action_result", {
-            action: "book_delivery_slot",
+            action: "request_self_pickup",
             ok: false,
             message: error.message,
           });
@@ -425,13 +523,101 @@ interface TranscriptMessage {
         }
         toast({
           variant: "success",
-          title: "Delivery slot booked",
-          description: `${tracking} scheduled for ${slotLabel}.`,
+          title: "Collect at Hub / Reception",
+          description: `Show your 4-digit PIN at the desk to pick up ${tracking}.`,
+        });
+        client?.sendUIEvent("action_result", {
+          action: "request_self_pickup",
+          ok: true,
+          message: `Self-pickup arranged for ${tracking}.`,
+        });
+        router.refresh();
+        await refreshSnapshotAndNotify(client);
+      } catch (err) {
+        client?.sendUIEvent("action_result", {
+          action: "request_self_pickup",
+          ok: false,
+          message: err instanceof Error ? err.message : "Self-pickup failed.",
+        });
+      }
+      return;
+    }
+
+    if (data.command === "book_delivery_slot") {
+      const parcelId =
+        typeof payload.parcel_id === "string" ? payload.parcel_id : "";
+      const date = typeof payload.date === "string" ? payload.date : "";
+      const startTimeIst =
+        typeof payload.start_time_ist === "string"
+          ? payload.start_time_ist
+          : "";
+      const endTimeIst =
+        typeof payload.end_time_ist === "string"
+          ? payload.end_time_ist
+          : undefined;
+      const slotLabel =
+        typeof payload.slot_label === "string" ? payload.slot_label : "slot";
+      const tracking =
+        typeof payload.tracking_number === "string"
+          ? payload.tracking_number
+          : "parcel";
+
+      if (!parcelId || !date || !startTimeIst) {
+        client?.sendUIEvent("action_result", {
+          action: "book_delivery_slot",
+          ok: false,
+          message: "Missing parcel, date, or time details.",
+        });
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/scheduling/book", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            parcelId,
+            date,
+            startTimeIst,
+            endTimeIst,
+          }),
+        });
+        const result = (await res.json()) as {
+          ok?: boolean;
+          startsAt?: string;
+          label?: string;
+          error?: string;
+        };
+        if (!res.ok || !result.ok) {
+          toast({
+            variant: "error",
+            title: "Slot booking failed",
+            description: result.error ?? "Slot unavailable.",
+          });
+          client?.sendUIEvent("action_result", {
+            action: "book_delivery_slot",
+            ok: false,
+            message: result.error ?? "Slot unavailable.",
+          });
+          return;
+        }
+        const confirmedLabel = result.label ?? slotLabel;
+        if (result.startsAt) {
+          void fetch("/api/parcels/consolidate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ parcelId, startsAt: result.startsAt }),
+          });
+        }
+        toast({
+          variant: "success",
+          title: "Delivery slot confirmed",
+          description: `${tracking} scheduled for ${date} • ${confirmedLabel}.`,
         });
         client?.sendUIEvent("action_result", {
           action: "book_delivery_slot",
           ok: true,
-          message: `${tracking} booked for ${slotLabel}.`,
+          message: `${tracking} booked for ${date} • ${confirmedLabel}.`,
         });
         router.refresh();
         await refreshSnapshotAndNotify(client);
@@ -714,10 +900,12 @@ interface TranscriptMessage {
     typeof window !== "undefined" && pos.y > window.innerHeight / 2;
 
   return (
-    <div
-      style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-      className="fixed z-50 touch-none select-none"
-    >
+    <>
+      <StageSpotlight spotlight={spotlight} onClear={() => setSpotlight(null)} />
+      <div
+        style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+        className="fixed z-50 touch-none select-none"
+      >
       <audio ref={audioRef} autoPlay playsInline className="hidden" />
       {open && (
         <div
@@ -931,6 +1119,41 @@ interface TranscriptMessage {
             )}
           </div>
 
+          {/* Role-specific "Try asking Gatey..." suggestions */}
+          <div className="mt-2.5">
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#834b30]">
+              Try asking Gatey...
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {(ROLE_SUGGESTIONS[userRole] ?? ROLE_SUGGESTIONS.guest).map(
+                (prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => {
+                      if (callState === "connected" && clientRef.current) {
+                        clientRef.current.sendText(prompt);
+                        setMessages((prev) => [
+                          ...prev,
+                          {
+                            id: `u-${Date.now()}-${prev.length}`,
+                            role: "user",
+                            text: prompt,
+                          },
+                        ]);
+                      } else if (callState !== "connecting") {
+                        void startCall();
+                      }
+                    }}
+                    className="rounded-full border border-[#d2bcae] bg-[#f7f2ea] px-2.5 py-1 text-[10px] font-medium text-[#5c3a28] transition hover:border-[#7a3e22]/50 hover:bg-white"
+                  >
+                    {prompt}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
           <p className="mt-2.5 flex items-center justify-between text-[10px] leading-relaxed text-[#834b30]">
             <span>Never share OTPs or PINs by voice.</span>
             <span className="inline-flex items-center gap-0.5 text-[#6b4430]">
@@ -972,6 +1195,7 @@ interface TranscriptMessage {
           }`}
         />
       </button>
-    </div>
+      </div>
+    </>
   );
 }

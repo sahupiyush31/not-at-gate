@@ -81,6 +81,9 @@ export interface Hostel {
   building_code: string;
   address: string | null;
   is_active: boolean;
+  delivery_open_time?: string;
+  delivery_close_time?: string;
+  max_slot_capacity?: number;
   created_at: string;
   updated_at: string;
 }

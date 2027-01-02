@@ -5,6 +5,7 @@ import { Bell, Eye, EyeOff, Settings, Store, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/AppShell";
 import { StudentReminderBell } from "@/components/notifications/StudentReminderBell";
+import { FlexibleSlotPicker } from "@/components/scheduling/FlexibleSlotPicker";
 import { StatusBadge, UrgentBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
@@ -32,7 +33,7 @@ interface StudentDashboardClientProps {
 
 const EVENT_LABELS: Record<ParcelEventType, string> = {
   intake: "Logged at intake hub",
-  slot_booked: "Evening window booked",
+  slot_booked: "Delivery window booked",
   urgent_requested: "Deliver Now! requested",
   runner_assigned: "Runner assigned",
   delivery_attempted: "Delivery attempted",
@@ -40,46 +41,6 @@ const EVENT_LABELS: Record<ParcelEventType, string> = {
   exception: "Delivery exception",
   cancelled: "Cancelled",
 };
-
-function getUpcomingEveningSlotsIst(): Array<{
-  label: string;
-  startsAt: string;
-  endsAt: string;
-}> {
-  const now = new Date();
-  const istFormatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-
-  const hours = [17, 18, 19, 20, 21];
-  const candidates: Array<{ label: string; startsAt: string; endsAt: string }> =
-    [];
-
-  for (let dayOffset = 0; dayOffset <= 1; dayOffset++) {
-    const refDate = new Date(now.getTime() + dayOffset * 86_400_000);
-    const dateStr = istFormatter.format(refDate);
-    const dayLabel = dayOffset === 0 ? "Today" : "Tomorrow";
-
-    for (const h of hours) {
-      const startIso = `${dateStr}T${String(h).padStart(2, "0")}:00:00+05:30`;
-      const endIso = `${dateStr}T${String(h + 1).padStart(2, "0")}:00:00+05:30`;
-      const startMs = new Date(startIso).getTime();
-
-      if (startMs > now.getTime() + 60_000) {
-        candidates.push({
-          label: `${dayLabel} • ${String(h).padStart(2, "0")}:00–${String(h + 1).padStart(2, "0")}:00 IST`,
-          startsAt: new Date(startIso).toISOString(),
-          endsAt: new Date(endIso).toISOString(),
-        });
-      }
-    }
-  }
-
-  return candidates.slice(0, 6);
-}
 
 export function StudentDashboardClient({
   userId,
@@ -102,9 +63,9 @@ export function StudentDashboardClient({
   const [pinLoading, setPinLoading] = useState<Record<string, boolean>>({});
   const [confirmUrgentId, setConfirmUrgentId] = useState<string | null>(null);
   const [busyParcelId, setBusyParcelId] = useState<string | null>(null);
-  const [selectedSlotByParcel, setSelectedSlotByParcel] = useState<
-    Record<string, string>
-  >({});
+  const [rescheduleParcelId, setRescheduleParcelId] = useState<string | null>(
+    null
+  );
   const [readReminderIds, setReadReminderIds] = useState<Set<string>>(
     () => new Set()
   );
@@ -129,7 +90,6 @@ export function StudentDashboardClient({
     [hostels]
   );
 
-  const eveningWindows = useMemo(() => getUpcomingEveningSlotsIst(), []);
   const reminders = useMemo(
     () => buildStudentReminders(parcels, slots, hostels),
     [parcels, slots, hostels]
@@ -508,34 +468,74 @@ export function StudentDashboardClient({
     }
   }
 
-  async function handleBookSlot(parcel: Parcel) {
-    const chosen =
-      selectedSlotByParcel[parcel.id] ?? eveningWindows[0]?.startsAt;
-    const windowObj = eveningWindows.find((w) => w.startsAt === chosen);
-    if (!windowObj) return;
-
+  async function handleBookFlexibleSlot(
+    parcel: Parcel,
+    selection: {
+      date: string;
+      startTimeIst: string;
+      endTimeIst: string;
+      startsAt: string;
+      endsAt: string;
+      label: string;
+    }
+  ) {
     setBusyParcelId(parcel.id);
     try {
-      const supabase = createClient();
-      const { error } = await supabase.rpc("book_delivery_slot", {
-        p_parcel_id: parcel.id,
-        p_starts_at: windowObj.startsAt,
-        p_ends_at: windowObj.endsAt,
+      const res = await fetch("/api/scheduling/book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          parcelId: parcel.id,
+          date: selection.date,
+          startTimeIst: selection.startTimeIst,
+          endTimeIst: selection.endTimeIst,
+        }),
       });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        slotId?: string;
+        startsAt?: string;
+        endsAt?: string;
+        label?: string;
+        error?: string;
+      };
 
-      if (error) {
+      if (!res.ok || !data.ok) {
         toast({
           variant: "error",
           title: "Slot booking failed",
-          description: error.message,
+          description: data.error ?? "Unable to book slot",
         });
         return;
       }
 
+      const confirmedStart = data.startsAt ?? selection.startsAt;
+      const confirmedEnd = data.endsAt ?? selection.endsAt;
+      const confirmedLabel = data.label ?? selection.label;
+
+      setSlots((prev) => [
+        {
+          id: data.slotId ?? `temp-${Date.now()}`,
+          parcel_id: parcel.id,
+          student_id: userId,
+          hostel_id: parcel.hostel_id,
+          starts_at: confirmedStart,
+          ends_at: confirmedEnd,
+          status: "booked",
+          created_at: new Date().toISOString(),
+        },
+        ...prev.map((s) =>
+          s.parcel_id === parcel.id && s.status === "booked"
+            ? { ...s, status: "cancelled" as const }
+            : s
+        ),
+      ]);
+      setRescheduleParcelId(null);
+
       toast({
         variant: "success",
-        title: "Evening window booked",
-        description: windowObj.label,
+        title: "Delivery window confirmed",
+        description: `${selection.date} • ${confirmedLabel}`,
       });
 
       // Consolidate multiple parcels in the same window under a single shared 4-digit PIN.
@@ -544,16 +544,16 @@ export function StudentDashboardClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           parcelId: parcel.id,
-          startsAt: windowObj.startsAt,
+          startsAt: confirmedStart,
         }),
       })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { consolidatedCount?: number } | null) => {
-          if (data?.consolidatedCount && data.consolidatedCount > 1) {
+        .then((r) => (r.ok ? r.json() : null))
+        .then((cData: { consolidatedCount?: number } | null) => {
+          if (cData?.consolidatedCount && cData.consolidatedCount > 1) {
             toast({
               variant: "info",
               title: "Parcels consolidated",
-              description: `${data.consolidatedCount} parcels in this window now share one 4-digit handoff PIN.`,
+              description: `${cData.consolidatedCount} parcels in this window now share one 4-digit handoff PIN.`,
             });
           }
         })
@@ -567,7 +567,7 @@ export function StudentDashboardClient({
           parcelId: parcel.id,
           trackingNumber: parcel.tracking_number,
           hostelName: hostelMap.get(parcel.hostel_id)?.name,
-          slotWindow: windowObj.label,
+          slotWindow: `${selection.date} • ${confirmedLabel}`,
         }),
       });
     } catch (err) {
@@ -686,8 +686,8 @@ export function StudentDashboardClient({
                 <span className="font-medium">
                   {warehouseReminders[0].hostelName}
                 </span>{" "}
-                ({formatWarehouseAge(warehouseReminders[0].ageHours)}). Book a
-                5 PM–10 PM IST slot or request Deliver Now!
+                ({formatWarehouseAge(warehouseReminders[0].ageHours)}). Choose
+                any available delivery window or request Deliver Now!
               </p>
             </div>
           </div>
@@ -712,13 +712,15 @@ export function StudentDashboardClient({
             My Parcels
           </h1>
           <p className="mt-1 text-sm text-[#6b4430]">
-            Schedule a 1-hour evening handoff or request an urgent drop.
+            Choose your preferred delivery date &amp; time window or request an
+            urgent drop.
           </p>
         </div>
 
         <div className="flex items-center gap-4 text-right sm:gap-6">
           <button
             type="button"
+            data-stage-thing="room-defaults"
             onClick={() => setSettingsOpen(true)}
             className="liquid-glass-subtle inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#7a3e22] transition hover:bg-white/80"
           >
@@ -740,7 +742,10 @@ export function StudentDashboardClient({
         </div>
       </div>
 
-      <section className="liquid-glass mt-6 divide-y divide-[#ebd9cb]/80 rounded-3xl px-5 sm:px-6">
+      <section
+        data-stage-thing="parcels-section"
+        className="liquid-glass mt-6 divide-y divide-[#ebd9cb]/80 rounded-3xl px-5 sm:px-6"
+      >
         {activeParcels.length === 0 ? (
           <div className="py-12 text-center">
             <h2 className="text-base font-semibold text-[#3b2114]">
@@ -771,6 +776,7 @@ export function StudentDashboardClient({
               <div
                 key={parcel.id}
                 id={`parcel-card-${parcel.id}`}
+                data-stage-thing="parcel-card"
                 className={`py-6 ${
                   parcel.urgent_requested_at
                     ? "border-l-2 border-l-[#b42318] pl-4"
@@ -838,64 +844,62 @@ export function StudentDashboardClient({
                     </p>
                   </div>
 
-                  {/* Evening Slot Booking */}
+                  {/* Flexible Custom Delivery Scheduling */}
                   <div className="lg:col-span-5">
                     <span className="text-xs font-semibold uppercase tracking-wider text-[#5c3a28]">
-                      Evening Delivery Window
+                      Custom Delivery Window
                     </span>
 
-                    {activeSlot ? (
-                      <p className="mt-2 border-l-2 border-[#7a3e22] pl-3 text-xs font-medium text-[#7a3e22]">
-                        Confirmed:{" "}
-                        {new Date(activeSlot.starts_at).toLocaleString("en-IN", {
-                          timeZone: "Asia/Kolkata",
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}{" "}
-                        –{" "}
-                        {new Date(activeSlot.ends_at).toLocaleTimeString(
-                          "en-IN",
-                          {
+                    {activeSlot && rescheduleParcelId !== parcel.id ? (
+                      <div className="mt-2 space-y-2">
+                        <p className="border-l-2 border-[#7a3e22] pl-3 text-xs font-medium text-[#7a3e22]">
+                          Confirmed:{" "}
+                          {new Date(activeSlot.starts_at).toLocaleString("en-IN", {
                             timeZone: "Asia/Kolkata",
+                            dateStyle: "medium",
                             timeStyle: "short",
-                          }
-                        )}{" "}
-                        IST
-                      </p>
-                    ) : isEligibleForAction && eveningWindows.length > 0 ? (
-                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                        <select
-                          aria-label="Select 1-hour evening delivery window"
-                          value={
-                            selectedSlotByParcel[parcel.id] ??
-                            eveningWindows[0].startsAt
-                          }
-                          onChange={(e) =>
-                            setSelectedSlotByParcel((prev) => ({
-                              ...prev,
-                              [parcel.id]: e.target.value,
-                            }))
-                          }
-                          className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#d2bcae] bg-[#f7f2ea] px-3 py-2 text-xs text-[#3b2114] focus:border-[#7a3e22] focus:outline-none focus:ring-2 focus:ring-[#7a3e22]/25"
-                        >
-                          {eveningWindows.map((w) => (
-                            <option key={w.startsAt} value={w.startsAt}>
-                              {w.label}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          disabled={busyParcelId === parcel.id}
-                          onClick={() => handleBookSlot(parcel)}
-                          className="min-h-[40px] shrink-0 rounded-lg border border-[#d2bcae] px-4 py-2 text-xs font-semibold text-[#7a3e22] transition hover:bg-[#f7f2ea] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
-                        >
-                          Book Slot
-                        </button>
+                          })}{" "}
+                          –{" "}
+                          {new Date(activeSlot.ends_at).toLocaleTimeString(
+                            "en-IN",
+                            {
+                              timeZone: "Asia/Kolkata",
+                              timeStyle: "short",
+                            }
+                          )}{" "}
+                          IST
+                        </p>
+                        {isEligibleForAction ? (
+                          <button
+                            type="button"
+                            onClick={() => setRescheduleParcelId(parcel.id)}
+                            className="rounded-full border border-[#d2bcae] bg-[#f7f2ea] px-3 py-1 text-[11px] font-semibold text-[#7a3e22] transition hover:bg-white"
+                          >
+                            Change Timing
+                          </button>
+                        ) : null}
                       </div>
+                    ) : parcel.status !== "delivered" &&
+                      parcel.status !== "cancelled" ? (
+                      <FlexibleSlotPicker
+                        parcelId={parcel.id}
+                        hostelId={parcel.hostel_id}
+                        openTime={hostel?.delivery_open_time}
+                        closeTime={hostel?.delivery_close_time}
+                        busy={busyParcelId === parcel.id}
+                        isReschedule={Boolean(activeSlot)}
+                        onConfirm={(selection) =>
+                          handleBookFlexibleSlot(parcel, selection)
+                        }
+                        onCancel={
+                          activeSlot
+                            ? () => setRescheduleParcelId(null)
+                            : undefined
+                        }
+                      />
                     ) : (
                       <p className="mt-2 text-xs text-[#6b4430]">
-                        No upcoming evening windows available right now.
+                        Scheduling is closed for this parcel.
                       </p>
                     )}
                   </div>

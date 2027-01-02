@@ -24,12 +24,24 @@ export interface GateyParcelItem {
   tracking_number: string;
   carrier: string | null;
   status: Parcel["status"];
+  hostel_id: string;
   hostel_name: string;
   room_label: string;
   urgent: boolean;
+  runner_assigned: boolean;
+  self_pickup_requested: boolean;
   age_hours: number;
   slot_window: string | null;
   created_at: string;
+}
+
+export interface GateyHostelHours {
+  id: string;
+  name: string;
+  building_code: string;
+  open_time: string;
+  close_time: string;
+  max_slot_capacity: number;
 }
 
 export interface GateySnapshot {
@@ -39,6 +51,8 @@ export interface GateySnapshot {
   approved: boolean;
   preferred_language: "en-IN" | "kn-IN";
   hostels: string[];
+  hostel_hours: GateyHostelHours[];
+  unattended_48h_count: number;
   summary: string;
   counts: Record<string, number>;
   parcels: GateyParcelItem[];
@@ -84,9 +98,12 @@ function toCompactParcel(
     tracking_number: parcel.tracking_number,
     carrier: parcel.carrier,
     status: parcel.status,
+    hostel_id: parcel.hostel_id,
     hostel_name: hostelMap.get(parcel.hostel_id) ?? "Assigned hostel",
     room_label: parcel.room_label,
     urgent: parcel.urgent_requested_at !== null,
+    runner_assigned: Boolean(parcel.runner_id),
+    self_pickup_requested: Boolean(parcel.self_pickup_requested_at),
     age_hours: hoursOld(parcel.created_at),
     slot_window: slotMap.get(parcel.id) ?? null,
     created_at: parcel.created_at,
@@ -107,6 +124,14 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
   }
   const hostelNames = hostels.map((h) => h.name);
   const hostelMap = buildHostelMap(hostels);
+  const hostelHours: GateyHostelHours[] = hostels.map((h) => ({
+    id: h.id,
+    name: h.name,
+    building_code: h.building_code,
+    open_time: (h.delivery_open_time ?? "09:00").slice(0, 5),
+    close_time: (h.delivery_close_time ?? "22:00").slice(0, 5),
+    max_slot_capacity: h.max_slot_capacity ?? 10,
+  }));
 
   const guestSnapshot: GateySnapshot = {
     generated_at: generatedAt,
@@ -115,6 +140,8 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
     approved: false,
     preferred_language: "en-IN",
     hostels: hostelNames,
+    hostel_hours: hostelHours,
+    unattended_48h_count: 0,
     summary:
       "Guest visitor (not signed in). No private parcel records are accessible until sign-in.",
     counts: { active_hostels: hostelNames.length },
@@ -160,8 +187,10 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
         approved: false,
         preferred_language: preferredLanguage,
         hostels: hostelNames,
+        hostel_hours: hostelHours,
+        unattended_48h_count: 0,
         summary:
-          "Signed in, awaiting Super Admin approval or 7-day KYC document renewal. Direct the user to /pending to upload or check their verification status.",
+          "Signed in, awaiting Super Admin approval or 180-day semester KYC document renewal. Direct the user to /pending to upload or check their verification status.",
         counts: { active_hostels: hostelNames.length },
         parcels: [],
       };
@@ -198,6 +227,9 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
       ).length;
       const deliveredCount = rows.filter((p) => p.status === "delivered").length;
       const bookedCount = slotMap.size;
+      const unattended48h = openRows.filter(
+        (p) => hoursOld(p.created_at) >= 48
+      ).length;
 
       return {
         generated_at: generatedAt,
@@ -206,15 +238,18 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
         approved: true,
         preferred_language: preferredLanguage,
         hostels: hostelNames,
+        hostel_hours: hostelHours,
+        unattended_48h_count: unattended48h,
         summary:
           rows.length === 0
             ? "You currently have no parcels logged in Not At Gate."
-            : `${openRows.length} open parcel(s), ${urgentCount} marked urgent, ${bookedCount} with a booked slot, ${deliveredCount} delivered.`,
+            : `${openRows.length} open parcel(s), ${urgentCount} marked urgent, ${bookedCount} with a booked slot, ${unattended48h} waiting 48h+, ${deliveredCount} delivered.`,
         counts: {
           total: rows.length,
           open: openRows.length,
           urgent: urgentCount,
           booked_slots: bookedCount,
+          unattended_48h: unattended48h,
           delivered: deliveredCount,
         },
         parcels: rows
@@ -264,6 +299,8 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
         approved: true,
         preferred_language: preferredLanguage,
         hostels: hostelNames,
+        hostel_hours: hostelHours,
+        unattended_48h_count: 0,
         summary: `Runner queue: ${readyCount} ready for dispatch, ${inTransitCount} in transit, ${urgentCount} urgent active stop(s), ${deliveredCount} delivered.`,
         counts: {
           ready_for_dispatch: readyCount,
@@ -317,6 +354,8 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
         (p) => hoursOld(p.created_at) >= 48
       ).length;
 
+      const unassignedCount = openRows.filter((p) => !p.runner_id).length;
+
       return {
         generated_at: generatedAt,
         user_id: user.id,
@@ -324,12 +363,15 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
         approved: true,
         preferred_language: preferredLanguage,
         hostels: assignedNames.length > 0 ? assignedNames : hostelNames,
-        summary: `Hub inventory: ${openRows.length} open (${receivedCount} received, ${readyCount} ready, ${inTransitCount} in transit), ${urgentCount} urgent, ${unattended48h} unattended for 48+ hours.`,
+        hostel_hours: hostelHours,
+        unattended_48h_count: unattended48h,
+        summary: `Hub inventory: ${openRows.length} open (${receivedCount} received, ${readyCount} ready, ${inTransitCount} in transit), ${unassignedCount} unassigned to a runner, ${urgentCount} urgent, ${unattended48h} unattended for 48+ hours.`,
         counts: {
           open: openRows.length,
           received: receivedCount,
           ready_for_dispatch: readyCount,
           in_transit: inTransitCount,
+          unassigned_runner: unassignedCount,
           urgent: urgentCount,
           unattended_48h: unattended48h,
         },
@@ -358,6 +400,8 @@ export async function buildGateySnapshot(): Promise<GateySnapshot> {
       approved: true,
       preferred_language: preferredLanguage,
       hostels: hostelNames,
+      hostel_hours: hostelHours,
+      unattended_48h_count: 0,
       summary: `System health: ${health.active_hostels} active hostel(s), ${health.approved_staff} approved staff, ${health.open_parcels} open parcel(s), ${health.urgent_open_parcels} urgent open parcel(s).`,
       counts: {
         active_hostels: health.active_hostels,

@@ -200,6 +200,41 @@ export function CaretakerDashboardClient({
     }
   }
 
+  // Voice-assisted intake pre-fill from Gatey (never auto-submits; caretaker reviews & confirms).
+  useEffect(() => {
+    function onVoicePrefill(e: Event) {
+      const detail = (e as CustomEvent<{
+        roomLabel?: string;
+        hostelName?: string;
+        trackingNumber?: string;
+        carrier?: string;
+        recipientQuery?: string;
+      }>).detail;
+      if (!detail) return;
+      if (detail.roomLabel) setRoomLabel(detail.roomLabel.toUpperCase());
+      if (detail.trackingNumber) setTrackingNumber(detail.trackingNumber);
+      if (detail.carrier) setCarrier(detail.carrier);
+      if (detail.recipientQuery) setRecipientQuery(detail.recipientQuery);
+      if (detail.hostelName) {
+        const needle = detail.hostelName.toLowerCase();
+        const match = assignedHostels.find(
+          (h) =>
+            h.name.toLowerCase().includes(needle) ||
+            h.building_code.toLowerCase().includes(needle)
+        );
+        if (match) setHostelId(match.id);
+      }
+      toast({
+        variant: "info",
+        title: "Gatey pre-filled intake",
+        description: "Review the fields below and confirm before logging.",
+      });
+    }
+    window.addEventListener("nag:stage-prefill-intake", onVoicePrefill);
+    return () =>
+      window.removeEventListener("nag:stage-prefill-intake", onVoicePrefill);
+  }, [assignedHostels, toast]);
+
   // Debounced recipient autocomplete by phone, roll number, room, email, or name.
   useEffect(() => {
     const q = recipientQuery.trim();
@@ -407,7 +442,10 @@ export function CaretakerDashboardClient({
 
       <div className="mt-8 grid gap-10 lg:grid-cols-12">
         {/* Intake Form */}
-        <section className="liquid-glass rounded-3xl p-6 lg:col-span-5">
+        <section
+          data-stage-thing="intake-form"
+          className="liquid-glass rounded-3xl p-6 lg:col-span-5"
+        >
           <h2 className="text-base font-bold text-[#3b2114]">Log New Intake</h2>
           <p className="mt-1 text-xs text-[#6b4430]">
             Generates a secure 4-digit PIN for the recipient automatically.
@@ -553,6 +591,7 @@ export function CaretakerDashboardClient({
                 </label>
                 <button
                   type="button"
+                  data-stage-thing="scan-awb"
                   onClick={() => setScannerOpen(true)}
                   className="inline-flex items-center gap-1 rounded-full border border-[#d2bcae] bg-[#f7f2ea] px-2.5 py-1 text-[11px] font-semibold text-[#7a3e22] transition hover:bg-white"
                 >
