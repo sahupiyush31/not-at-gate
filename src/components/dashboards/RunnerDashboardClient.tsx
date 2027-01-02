@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge, UrgentBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
+import { clusterParcelsForRunner } from "@/lib/parcels/floor-cluster";
 import type { DeliverySlot, Hostel, Parcel, UserRole } from "@/types/database";
 
 interface RunnerDashboardClientProps {
@@ -118,6 +119,11 @@ export function RunnerDashboardClient({
       );
     });
   }, [activeQueue, hostelMap, searchQuery]);
+
+  const hostelClusters = useMemo(
+    () => clusterParcelsForRunner(filteredQueue, hostels),
+    [filteredQueue, hostels]
+  );
 
   function handleDigitPress(digit: string) {
     if (pinDigits.length >= 4) return;
@@ -257,88 +263,135 @@ export function RunnerDashboardClient({
             </p>
           </div>
         ) : (
-          filteredQueue.map((parcel) => {
-            const hostel = hostelMap.get(parcel.hostel_id);
-            const slot = slotByParcel.get(parcel.id);
-            const isMine = parcel.runner_id === userId;
-
-            return (
-              <div
-                key={parcel.id}
-                className={`py-5 ${
-                  parcel.urgent_requested_at
-                    ? "border-l-2 border-l-[#b42318] pl-4"
-                    : ""
-                }`}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="break-all font-mono text-sm font-bold text-[#3b2114]">
-                        {parcel.tracking_number}
-                      </span>
-                      {parcel.carrier ? (
-                        <span className="text-xs text-[#834b30]">
-                          &bull; {parcel.carrier}
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="mt-1 text-base font-semibold text-[#7a3e22]">
-                      {hostel?.name ?? "Hostel"} &bull; Room {parcel.room_label}
-                    </p>
-                    <p className="mt-1 break-all text-xs text-[#6b4430]">
-                      Recipient: {parcel.recipient_email}
-                    </p>
-                    {slot ? (
-                      <p className="mt-1 text-xs font-medium text-[#7a3e22]">
-                        Booked window:{" "}
-                        {new Date(slot.starts_at).toLocaleTimeString("en-IN", {
-                          timeZone: "Asia/Kolkata",
-                          timeStyle: "short",
-                        })}{" "}
-                        –{" "}
-                        {new Date(slot.ends_at).toLocaleTimeString("en-IN", {
-                          timeZone: "Asia/Kolkata",
-                          timeStyle: "short",
-                        })}{" "}
-                        IST
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {parcel.urgent_requested_at ? <UrgentBadge /> : null}
-                    <StatusBadge status={parcel.status} />
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs text-[#6b4430]">
-                    {isMine
-                      ? "Assigned to you"
-                      : "Unassigned in hub dispatch queue"}
+          hostelClusters.map((cluster) => (
+            <section key={cluster.hostelId} className="py-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-[#3b2114]">
+                  {cluster.hostelName}{" "}
+                  <span className="font-mono text-xs font-normal text-[#834b30]">
+                    ({cluster.totalCount})
                   </span>
-
-                  {isMine ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveParcel(parcel);
-                        setPinDigits("");
-                      }}
-                      className="inline-flex min-h-[44px] items-center rounded-full bg-[#7a3e22] px-5 py-2.5 text-sm font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
-                    >
-                      Enter 4-Digit PIN
-                    </button>
-                  ) : (
-                    <span className="text-xs text-[#834b30]">
-                      Awaiting caretaker dispatch assignment
-                    </span>
-                  )}
-                </div>
+                </h2>
+                {cluster.urgentCount > 0 ? (
+                  <span className="rounded-full bg-[#b42318]/10 px-2.5 py-0.5 text-[10px] font-semibold text-[#b42318]">
+                    {cluster.urgentCount} Urgent
+                  </span>
+                ) : null}
               </div>
-            );
-          })
+
+              <div className="space-y-4">
+                {cluster.floors.map((floorGroup) => (
+                  <div
+                    key={`${cluster.hostelId}-${floorGroup.floor}`}
+                    className="rounded-2xl border border-[#ebd9cb] bg-[#f7f2ea]/50 p-3 sm:p-4"
+                  >
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#7a3e22]">
+                      {floorGroup.floorLabel} &bull; {floorGroup.parcels.length}{" "}
+                      stop{floorGroup.parcels.length === 1 ? "" : "s"}
+                    </p>
+                    <div className="divide-y divide-[#ebd9cb]/80">
+                      {floorGroup.parcels.map((parcel) => {
+                        const hostel = hostelMap.get(parcel.hostel_id);
+                        const slot = slotByParcel.get(parcel.id);
+                        const isMine = parcel.runner_id === userId;
+
+                        return (
+                          <div
+                            key={parcel.id}
+                            className={`py-4 first:pt-1 last:pb-1 ${
+                              parcel.urgent_requested_at
+                                ? "border-l-2 border-l-[#b42318] pl-3"
+                                : ""
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="break-all font-mono text-sm font-bold text-[#3b2114]">
+                                    {parcel.tracking_number}
+                                  </span>
+                                  {parcel.carrier ? (
+                                    <span className="text-xs text-[#834b30]">
+                                      &bull; {parcel.carrier}
+                                    </span>
+                                  ) : null}
+                                  {parcel.consolidation_group_id ? (
+                                    <span className="rounded-full border border-[#7a3e22]/25 bg-[#fdfbf3] px-2 py-0.5 text-[10px] font-semibold text-[#7a3e22]">
+                                      Batch PIN
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <p className="mt-1 text-base font-semibold text-[#7a3e22]">
+                                  Room {parcel.room_label} &bull;{" "}
+                                  {hostel?.name ?? "Hostel"}
+                                </p>
+                                <p className="mt-1 break-all text-xs text-[#6b4430]">
+                                  Recipient: {parcel.recipient_email}
+                                </p>
+                                {slot ? (
+                                  <p className="mt-1 text-xs font-medium text-[#7a3e22]">
+                                    Booked window:{" "}
+                                    {new Date(slot.starts_at).toLocaleTimeString(
+                                      "en-IN",
+                                      {
+                                        timeZone: "Asia/Kolkata",
+                                        timeStyle: "short",
+                                      }
+                                    )}{" "}
+                                    –{" "}
+                                    {new Date(slot.ends_at).toLocaleTimeString(
+                                      "en-IN",
+                                      {
+                                        timeZone: "Asia/Kolkata",
+                                        timeStyle: "short",
+                                      }
+                                    )}{" "}
+                                    IST
+                                  </p>
+                                ) : null}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                {parcel.urgent_requested_at ? (
+                                  <UrgentBadge />
+                                ) : null}
+                                <StatusBadge status={parcel.status} />
+                              </div>
+                            </div>
+
+                            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                              <span className="text-xs text-[#6b4430]">
+                                {isMine
+                                  ? "Assigned to you"
+                                  : "Unassigned in hub dispatch queue"}
+                              </span>
+
+                              {isMine ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveParcel(parcel);
+                                    setPinDigits("");
+                                  }}
+                                  className="inline-flex min-h-[44px] items-center rounded-full bg-[#7a3e22] px-5 py-2.5 text-sm font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a3e22]"
+                                >
+                                  Enter 4-Digit PIN
+                                </button>
+                              ) : (
+                                <span className="text-xs text-[#834b30]">
+                                  Awaiting caretaker dispatch assignment
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))
         )}
       </div>
 

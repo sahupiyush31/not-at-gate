@@ -47,6 +47,10 @@ export interface Profile {
   documents_submitted_at?: string | null;
   preferred_language?: "en-IN" | "kn-IN";
   telegram_chat_id?: string | null;
+  phone_number?: string | null;
+  roll_number?: string | null;
+  default_hostel_id?: string | null;
+  default_room_label?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -100,6 +104,8 @@ export interface Parcel {
   status: ParcelStatus;
   runner_id: string | null;
   urgent_requested_at: string | null;
+  self_pickup_requested_at?: string | null;
+  consolidation_group_id?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;

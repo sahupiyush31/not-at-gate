@@ -120,3 +120,14 @@ This file tracks all major architectural, database, security, legal, and UI chan
 - Added `src/app/api/telegram/connect/route.ts` (`GET` status, `POST` CSPRNG 1-time 30-min deep link `https://t.me/<bot>?start=<token>`, `DELETE` disconnect) and `src/app/api/telegram/webhook/route.ts` (timing-safe `x-telegram-bot-api-secret-token` check, handles `/start <token>` and `/stop`).
 - Updated `src/app/api/hub/intake/route.ts` to send a free Telegram parcel arrival alert directly to the recipient student when linked (never includes the 4-digit PIN).
 - Added 1-tap **Connect** / **Disconnect** Telegram controls inside `StudentReminderBell.tsx` and `StudentDashboardClient.tsx`, and added `TELEGRAM_BOT_USERNAME` / `TELEGRAM_WEBHOOK_SECRET` to `.env.example`.
+
+### Phase 17 — Semester KYC (180d), SNPSU Auto-Approval, Dual Intake, Self-Pickup, Consolidation, Floor Clustering, Key Versioning & PWA
+- Extended KYC validity from 7 days to **180 days** (1 academic semester) and added automatic Google OAuth approval for `@stud.snpsu.edu.in` student emails (`src/lib/security/kyc.ts`, `src/app/auth/callback/route.ts`, `supabase/migrations/0009_semester_enhancements.sql`).
+- Added Caretaker **Dual Parcel Intake**: recipient autocomplete API (`GET /api/hub/recipients` by phone, roll no., room, name, or email with hostel/room pre-fill) + zero-cost mobile camera scanner (`src/components/hub/BarcodeScannerModal.tsx` using native `BarcodeDetector` with `@zxing/library` fallback; enabled `camera=(self)` in `next.config.ts`).
+- Added Student **Default Hostel & Room Settings** modal + API (`src/app/api/profile/defaults/route.ts`) and **Collect at Hub / Reception** self-pickup flow (`request_self_pickup` RPC, `POST /api/hub/pickup/verify`, `verify_desk_pickup_pin` RPC, Caretaker Desk Pickup modal).
+- Added **Multi-Parcel Delivery Consolidation** (`src/lib/parcels/consolidation.ts`, `POST /api/parcels/consolidate`) sharing one 4-digit PIN across parcels booked in the same delivery window.
+- Added **Runner Delivery Queue Floor-Clustering** (`src/lib/parcels/floor-cluster.ts`) grouping and sorting active drops by `Hostel Building → Floor → Room Number` (urgent stops first, **Batch PIN** badges).
+- Added 3-second WebRTC negotiation status micro-copy (`"Establishing secure voice connection..."`) in `GateyVoiceWidget.tsx`.
+- Upgraded `src/lib/security/pin.ts` to versioned AES-256-GCM ciphertexts (`v1:<iv>:<tag>:<ciphertext>`) with legacy dot-format decryption and `PIN_ENCRYPTION_KEYS` zero-downtime rotation.
+- Added native Next.js 15 PWA support (`src/app/manifest.ts`, `public/sw.js`, `src/components/pwa/ServiceWorkerRegistrar.tsx` wired into `src/app/layout.tsx`).
+- Verified `npm.cmd test` (`19/19` passed), `typecheck` (`0`), `lint` (`No ESLint warnings or errors`), and ran `0009_semester_enhancements.sql` in Supabase (preserving `p_assignment_role default null` to match `0007_security_hardening.sql`).

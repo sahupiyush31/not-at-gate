@@ -7,7 +7,8 @@
 - **Backend & Database:** Supabase (Google OAuth, PostgreSQL, Row-Level Security, Private Storage, Realtime, Security-Definer RPCs)
 - **Voice AI:** Voqalize self-hosted Cortex agent (`Gatey`, character `priya`) using `@voqalize/client-transport`, `@voqalize/avatar`, and `voqalize-agent-sdk[gemini]==0.18.0` (**Google Gemini**)
 - **Validation & Security:** Zod, Node `crypto` AES-256-GCM (PIN encryption), magic-byte JPEG/PDF validation, 60s signed Storage URLs, sliding-window rate limiter, HTTP security headers
-- **Notifications:** In-app & optional browser warehouse reminders (`student-reminders.ts` + `StudentReminderBell.tsx`), Telegram Bot API (optional staff hub alerts)
+- **Notifications:** In-app & optional browser warehouse reminders (`student-reminders.ts` + `StudentReminderBell.tsx`), Telegram Bot API (free per-student 1-tap alerts + optional staff hub alerts)
+- **PWA & Scanning:** Native Next.js 15 manifest (`src/app/manifest.ts`) + Service Worker (`public/sw.js`), `BarcodeDetector` API with `@zxing/library` fallback
 - **Testing & Tooling:** Node built-in test runner (`node --test`), `tsc --noEmit`, ESLint (`next lint`), `python -m py_compile`
 
 ## 2. Folder & File Structure
@@ -21,7 +22,8 @@ gatey-brain/
 
 src/
 ├── app/
-│   ├── layout.tsx                        # Root layout, logo backdrop, SakuraCanvas, ConsentBanner, GateyVoiceWidget
+│   ├── layout.tsx                        # Root layout, logo backdrop, SakuraCanvas, ConsentBanner, GateyVoiceWidget, SW registrar
+│   ├── manifest.ts                       # PWA Web App Manifest (standalone display mode)
 │   ├── page.tsx                          # Public landing page
 │   ├── not-found.tsx                     # Custom 404 page
 │   ├── (auth)/login/                     # Role selector + Google OAuth sign-in
@@ -34,8 +36,14 @@ src/
 │   ├── pending/                          # Strict "Approval Pending" & 7-day KYC upload gate
 │   ├── privacy/ terms/ cookies/          # Legal & DPDP Act 2023 compliance pages
 │   └── api/
-│       ├── hub/intake/route.ts           # Caretaker intake API (approved+7d check, rate limit, PIN encrypt)
-│       ├── parcels/[id]/pin/route.ts     # Recipient-only PIN decryption (approved+7d check, rate limit)
+│       ├── hub/
+│       │   ├── intake/route.ts           # Caretaker intake API (approved+180d check, rate limit, versioned PIN, TG alerts)
+│       │   ├── recipients/route.ts       # Recipient lookup by phone, roll no., room, name, or email
+│       │   └── pickup/verify/route.ts    # Reception desk 4-digit self-pickup PIN verification
+│       ├── parcels/
+│       │   ├── [id]/pin/route.ts         # Recipient-only PIN decryption (approved+180d check, rate limit)
+│       │   └── consolidate/route.ts      # Multi-parcel window consolidation with shared 4-digit PIN
+│       ├── profile/defaults/route.ts     # Student default hostel, room, phone, and roll number settings
 │       ├── verification/submit/route.ts  # Atomic upload -> metadata -> delete old files (rate limited)
 │       ├── verification/document/route.ts# Strict regex + RLS DB check + 60s signed URLs
 │       ├── notifications/route.ts        # DB-verified Telegram staff alert dispatcher (no open relay)
@@ -49,6 +57,8 @@ src/
 │   ├── dashboards/                       # Client consoles for Student, Caretaker, Runner, Admin, Pending
 │   ├── layout/                           # BrandMark (clickable logo), AppShell, SiteFooter
 │   ├── legal/                            # ConsentBanner & LegalPageShell
+│   ├── hub/BarcodeScannerModal.tsx       # Native BarcodeDetector + @zxing/library AWB/QR camera scanner
+│   ├── pwa/ServiceWorkerRegistrar.tsx    # Production service worker registration
 │   ├── notifications/
 │   │   └── StudentReminderBell.tsx       # Header reminder bell dropdown + optional browser alert opt-in
 │   ├── ui/                               # SakuraCanvas, StatusBadge, ToastProvider
@@ -57,8 +67,11 @@ src/
 ├── lib/
 │   ├── auth/require-role.ts              # Server-side role, approval & 7-day KYC guard
 │   ├── data/hostels.ts                   # Cached active hostels lookup (unstable_cache)
+│   ├── hub/BarcodeScannerModal.tsx       # Native BarcodeDetector + @zxing/library AWB/QR camera scanner
+│   ├── pwa/ServiceWorkerRegistrar.tsx    # Production service worker registration
 │   ├── notifications/                    # student-reminders.ts (+ test) & telegram.ts helpers
-│   ├── security/                         # pin.ts, kyc.ts, rate-limit.ts + *.test.mjs
+│   ├── parcels/                          # consolidation.ts & floor-cluster.ts (+ *.test.mjs)
+│   ├── security/                         # pin.ts (v1: key versioning), kyc.ts (180d + SNPSU), rate-limit.ts + *.test.mjs
 │   └── supabase/                         # Browser, Server, and Service-Role clients
 ├── middleware.ts                         # Refreshes Supabase session cookies when auth cookie exists
 └── types/database.ts                     # Shared TypeScript interfaces for tables, RPCs & RoleAuditLog
@@ -70,7 +83,9 @@ supabase/migrations/
 ├── 0004_edu_in_and_indexes.sql           # Commercial DB indexes across high-traffic tables
 ├── 0005_kyc_verification_and_storage.sql # verification_documents table, private bucket & RLS
 ├── 0006_kyc_7day_and_super_admin.sql     # 7-day documents_submitted_at & super_admin assignment
-└── 0007_security_hardening.sql           # RLS 7-day KYC check, role_audit_log, PIN audit, preferred_language
+├── 0007_security_hardening.sql           # RLS 7-day KYC check, role_audit_log, PIN audit, preferred_language
+├── 0008_student_telegram_alerts.sql      # telegram_chat_id + 1-time connect token columns
+└── 0009_semester_enhancements.sql        # 180-day KYC, SNPSU auto-approval, profile defaults, desk pickup & consolidation
 ```
 
 ## 3. Data & Request Flow

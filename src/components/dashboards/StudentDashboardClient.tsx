@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bell, Eye, EyeOff } from "lucide-react";
+import { Bell, Eye, EyeOff, Settings, Store, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/AppShell";
 import { StudentReminderBell } from "@/components/notifications/StudentReminderBell";
@@ -115,6 +115,13 @@ export function StudentDashboardClient({
   const [telegramConfigured, setTelegramConfigured] = useState(false);
   const [telegramBusy, setTelegramBusy] = useState(false);
 
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [defaultHostelId, setDefaultHostelId] = useState("");
+  const [defaultRoomLabel, setDefaultRoomLabel] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [rollNumber, setRollNumber] = useState("");
+  const [savingDefaults, setSavingDefaults] = useState(false);
+
   const storageKey = `nag_read_reminders_${userId}`;
 
   const hostelMap = useMemo(
@@ -208,6 +215,100 @@ export function StudentDashboardClient({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/profile/defaults", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            default_hostel_id?: string | null;
+            default_room_label?: string | null;
+            phone_number?: string | null;
+            roll_number?: string | null;
+          } | null
+        ) => {
+          if (!active || !data) return;
+          setDefaultHostelId(data.default_hostel_id ?? "");
+          setDefaultRoomLabel(data.default_room_label ?? "");
+          setPhoneNumber(data.phone_number ?? "");
+          setRollNumber(data.roll_number ?? "");
+        }
+      )
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleSaveDefaults(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingDefaults(true);
+    try {
+      const res = await fetch("/api/profile/defaults", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          defaultHostelId: defaultHostelId || null,
+          defaultRoomLabel: defaultRoomLabel || null,
+          phoneNumber: phoneNumber || null,
+          rollNumber: rollNumber || null,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        toast({
+          variant: "error",
+          title: "Save failed",
+          description: data.error ?? "Could not save room defaults.",
+        });
+        return;
+      }
+      toast({
+        variant: "success",
+        title: "Profile defaults saved",
+        description:
+          "Caretakers will automatically pre-fill your hostel and room at intake.",
+      });
+      setSettingsOpen(false);
+    } finally {
+      setSavingDefaults(false);
+    }
+  }
+
+  async function handleRequestSelfPickup(parcel: Parcel) {
+    setBusyParcelId(parcel.id);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.rpc("request_self_pickup", {
+        p_parcel_id: parcel.id,
+      });
+      if (error) {
+        toast({
+          variant: "error",
+          title: "Self-pickup unavailable",
+          description: error.message,
+        });
+        return;
+      }
+      setParcels((prev) =>
+        prev.map((p) =>
+          p.id === parcel.id
+            ? { ...p, self_pickup_requested_at: new Date().toISOString() }
+            : p
+        )
+      );
+      toast({
+        variant: "success",
+        title: "Collect at Hub / Reception",
+        description:
+          "Show your 4-digit PIN at your hostel desk to collect your parcel during the day.",
+      });
+    } finally {
+      setBusyParcelId(null);
+    }
+  }
 
   async function handleConnectTelegram() {
     setTelegramBusy(true);
@@ -437,6 +538,27 @@ export function StudentDashboardClient({
         description: windowObj.label,
       });
 
+      // Consolidate multiple parcels in the same window under a single shared 4-digit PIN.
+      void fetch("/api/parcels/consolidate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          parcelId: parcel.id,
+          startsAt: windowObj.startsAt,
+        }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { consolidatedCount?: number } | null) => {
+          if (data?.consolidatedCount && data.consolidatedCount > 1) {
+            toast({
+              variant: "info",
+              title: "Parcels consolidated",
+              description: `${data.consolidatedCount} parcels in this window now share one 4-digit handoff PIN.`,
+            });
+          }
+        })
+        .catch(() => undefined);
+
       void fetch("/api/notifications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -594,7 +716,15 @@ export function StudentDashboardClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-6 text-right">
+        <div className="flex items-center gap-4 text-right sm:gap-6">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="liquid-glass-subtle inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#7a3e22] transition hover:bg-white/80"
+          >
+            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Room Defaults</span>
+          </button>
           <div>
             <span className="block text-xs text-[#834b30]">Active</span>
             <span className="font-mono text-xl font-bold text-[#7a3e22]">
@@ -804,14 +934,35 @@ export function StudentDashboardClient({
                         </button>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        disabled={!isEligibleForAction}
-                        onClick={() => setConfirmUrgentId(parcel.id)}
-                        className="mt-3 min-h-[40px] w-full rounded-lg border border-[#b42318]/45 px-3 py-2 text-xs font-semibold text-[#b42318] transition hover:bg-[#fef3f2] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b42318]"
-                      >
-                        Deliver Now!
-                      </button>
+                      <div className="mt-3 space-y-2">
+                        <button
+                          type="button"
+                          disabled={!isEligibleForAction}
+                          onClick={() => setConfirmUrgentId(parcel.id)}
+                          className="min-h-[40px] w-full rounded-lg border border-[#b42318]/45 px-3 py-2 text-xs font-semibold text-[#b42318] transition hover:bg-[#fef3f2] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b42318]"
+                        >
+                          Deliver Now!
+                        </button>
+                        {parcel.self_pickup_requested_at ? (
+                          <p className="flex items-center justify-center gap-1 text-[11px] font-semibold text-[#7a3e22]">
+                            <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                            Self-pickup requested — show PIN at desk
+                          </p>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={
+                              busyParcelId === parcel.id ||
+                              parcel.status === "in_transit"
+                            }
+                            onClick={() => void handleRequestSelfPickup(parcel)}
+                            className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#d2bcae] bg-[#f7f2ea] px-3 py-1.5 text-[11px] font-semibold text-[#7a3e22] transition hover:bg-white disabled:opacity-40"
+                          >
+                            <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                            Collect at Hub / Reception
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -861,6 +1012,132 @@ export function StudentDashboardClient({
             ))}
           </div>
         </section>
+      ) : null}
+
+      {settingsOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Default hostel and room settings"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3b2114]/60 p-4 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={handleSaveDefaults}
+            className="w-full max-w-md rounded-3xl border border-[#ebd9cb] bg-[#fdfbf3] p-6 text-[#3b2114] shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#3b2114]">
+                  Default Hostel &amp; Room Settings
+                </h2>
+                <p className="mt-1 text-xs text-[#6b4430]">
+                  Saved defaults auto-fill during caretaker parcel intake.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                aria-label="Close room defaults modal"
+                className="rounded-full p-1 text-[#6b4430] hover:bg-[#ebd9cb]/50"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="defaultHostel"
+                  className="block text-xs font-semibold text-[#3b2114]"
+                >
+                  Default Hostel Building
+                </label>
+                <select
+                  id="defaultHostel"
+                  value={defaultHostelId}
+                  onChange={(e) => setDefaultHostelId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#d2bcae] bg-[#f7f2ea] px-3 py-2 text-sm text-[#3b2114]"
+                >
+                  <option value="">Select hostel...</option>
+                  {hostels.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.name} ({h.building_code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="defaultRoom"
+                    className="block text-xs font-semibold text-[#3b2114]"
+                  >
+                    Room Number
+                  </label>
+                  <input
+                    id="defaultRoom"
+                    type="text"
+                    value={defaultRoomLabel}
+                    onChange={(e) => setDefaultRoomLabel(e.target.value)}
+                    placeholder="B1016"
+                    className="mt-1 w-full rounded-lg border border-[#d2bcae] bg-[#f7f2ea] px-3 py-2 text-sm text-[#3b2114]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="rollNo"
+                    className="block text-xs font-semibold text-[#3b2114]"
+                  >
+                    Roll Number (Optional)
+                  </label>
+                  <input
+                    id="rollNo"
+                    type="text"
+                    value={rollNumber}
+                    onChange={(e) => setRollNumber(e.target.value)}
+                    placeholder="24CS102"
+                    className="mt-1 w-full rounded-lg border border-[#d2bcae] bg-[#f7f2ea] px-3 py-2 text-sm text-[#3b2114]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="phoneNum"
+                  className="block text-xs font-semibold text-[#3b2114]"
+                >
+                  Phone Number (Optional)
+                </label>
+                <input
+                  id="phoneNum"
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="mt-1 w-full rounded-lg border border-[#d2bcae] bg-[#f7f2ea] px-3 py-2 text-sm text-[#3b2114]"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="flex-1 rounded-full border border-[#d2bcae] px-4 py-2 text-xs font-semibold text-[#6b4430] hover:bg-[#f7f2ea]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingDefaults}
+                className="flex-1 rounded-full bg-[#7a3e22] px-4 py-2 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-50"
+              >
+                {savingDefaults ? "Saving..." : "Save Defaults"}
+              </button>
+            </div>
+          </form>
+        </div>
       ) : null}
     </AppShell>
   );

@@ -5,14 +5,14 @@ This document records the security architecture, audit findings from the pre-Gat
 ## Security Architecture Summary
 
 - **Authentication:** Passwordless Google OAuth via Supabase Auth (`@supabase/ssr`). Session cookies are refreshed in `src/middleware.ts` and validated server-side with `supabase.auth.getUser()`.
-- **Authorization & 7-Day KYC Gate:** Enforced in **three layers**:
+- **Authorization & 180-Day KYC Gate:** Enforced in **three layers**:
   1. Server Component page guards (`requireRole()` in `src/lib/auth/require-role.ts`).
-  2. API Route handlers (`isAccountApprovedAndCurrent(profile)` in `/api/hub/intake`, `/api/parcels/[id]/pin`, `/api/notifications`, `/api/verification/document`).
-  3. PostgreSQL Row-Level Security helpers (`private.current_role()` and `private.is_staff_assigned_to_hostel()` in `supabase/migrations/0007_security_hardening.sql`) and `SECURITY DEFINER` RPCs (`request_deliver_now`, `book_delivery_slot`, `verify_delivery_pin`, `intake_parcel`, `assign_parcel_to_runner`).
-- **PIN Protection:** 4-digit handoff PINs are generated with `crypto.randomInt(0, 10000)`, stored as both a bcrypt hash (`pin_hash`) and AES-256-GCM ciphertext (`pin_ciphertext`) in `public.parcel_secrets` (zero `anon`/`authenticated` grants), decrypted only for the owning student via `GET /api/parcels/[id]/pin`, and locked for 15 minutes after 5 failed attempts. Failed attempts are logged as `delivery_attempted` events in `public.parcel_events`.
+  2. API Route handlers (`isAccountApprovedAndCurrent(profile)` in `/api/hub/intake`, `/api/hub/recipients`, `/api/hub/pickup/verify`, `/api/parcels/[id]/pin`, `/api/parcels/consolidate`, `/api/notifications`, `/api/verification/document`).
+  3. PostgreSQL Row-Level Security helpers (`private.current_role()` and `private.is_staff_assigned_to_hostel()` updated to `180 days` in `supabase/migrations/0009_semester_enhancements.sql`) and `SECURITY DEFINER` RPCs (`request_deliver_now`, `request_self_pickup`, `book_delivery_slot`, `verify_delivery_pin`, `verify_desk_pickup_pin`, `intake_parcel`, `assign_parcel_to_runner`).
+- **PIN Protection:** 4-digit handoff PINs are generated with `crypto.randomInt(0, 10000)`, stored as both a bcrypt hash (`pin_hash`) and **versioned** AES-256-GCM ciphertext (`v1:<iv>:<tag>:<ciphertext>`, backward-compatible with legacy dot-delimited payloads and supporting `PIN_ENCRYPTION_KEYS` rotation) in `public.parcel_secrets` (zero `anon`/`authenticated` grants), decrypted only for the owning student via `GET /api/parcels/[id]/pin`, and locked for 15 minutes after 5 failed attempts. Failed attempts are logged as `delivery_attempted` events in `public.parcel_events`.
 - **KYC Document Storage:** Private Supabase Storage bucket `verification-documents` (5 MB max, JPEG/PDF magic-byte validated). Direct `authenticated` writes to `public.verification_documents` are revoked; uploads/replacements go exclusively through `POST /api/verification/submit`. Signed view URLs expire in 60 seconds and are issued only after verifying DB record existence and ownership/admin role.
 - **Role Auditability:** `public.role_audit_log` records every role change made via `admin_set_staff_role` (`actor_id`, `target_user_id`, `old_role`, `new_role`, `created_at`). Routine admin actions cannot demote an existing `super_admin` or promote an unverified `pending_staff` user without documents on file.
-- **Rate Limiting & Security Headers:** Per-user sliding-window rate limiting (`src/lib/security/rate-limit.ts`) protects sensitive API routes, and `next.config.ts` sets `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Strict-Transport-Security`, and `Permissions-Policy` (allowing `microphone=(self)` for Gatey).
+- **Rate Limiting & Security Headers:** Per-user sliding-window rate limiting (`src/lib/security/rate-limit.ts`) protects sensitive API routes, and `next.config.ts` sets `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Strict-Transport-Security`, and `Permissions-Policy` (`camera=(self), microphone=(self)` for AWB scanning and Gatey).
 
 ## Audit Findings & Remediation Status
 
@@ -26,7 +26,7 @@ This document records the security architecture, audit findings from the pre-Gat
 | **SEC-06** | LOW | Document signed-URL route relied on path string splitting only | **Fixed** | `src/app/api/verification/document/route.ts` (strict regex, backslash block, RLS DB lookup) |
 | **SEC-07** | LOW | Missing HTTP security headers & API rate limiting | **Fixed** | `next.config.ts`, `src/lib/security/rate-limit.ts` |
 | **INFO-01** | INFO | Failed PIN attempts did not emit `delivery_attempted` events | **Fixed** | `0007_security_hardening.sql` (`verify_delivery_pin`) |
-| **INFO-02** | INFO | Encrypted PIN payload has no key-version prefix for zero-downtime key rotation | **Open (Backlog)** | Planned when PIN key rotation is needed |
+| **INFO-02** | INFO | Encrypted PIN payload has no key-version prefix for zero-downtime key rotation | **Fixed** | `src/lib/security/pin.ts` (`v1:<iv>:<tag>:<ciphertext>` + `PIN_ENCRYPTION_KEYS`) |
 
 ## Gatey Voice AI Security Rules (Implemented Architecture)
 

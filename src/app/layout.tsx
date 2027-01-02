@@ -5,6 +5,7 @@ import { ToastProvider } from "@/components/ui/ToastProvider";
 import { ConsentBanner } from "@/components/legal/ConsentBanner";
 import { SakuraCanvas } from "@/components/ui/SakuraCanvas";
 import { GateyVoiceWidget } from "@/components/voice/GateyVoiceWidget";
+import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 
 export const metadata: Metadata = {
   title: "Not At Gate — Real-time Parcel Handoff",
@@ -13,6 +14,11 @@ export const metadata: Metadata = {
   icons: {
     icon: "/logo.png",
     apple: "/logo.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "Not At Gate",
+    statusBarStyle: "default",
   },
 };
 
@@ -45,6 +51,7 @@ export default function RootLayout({
             <div className="relative z-20">{children}</div>
             <ConsentBanner />
             <GateyVoiceWidget />
+            <ServiceWorkerRegistrar />
           </ToastProvider>
         </MotionConfig>
       </body>

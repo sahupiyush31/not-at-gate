@@ -1,8 +1,17 @@
 import type { RequestedRole, VerificationDocType } from "@/types/database";
 
 export const MAX_KYC_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
-export const KYC_VALIDITY_DAYS = 7;
+export const KYC_VALIDITY_DAYS = 180;
 export const KYC_VALIDITY_MS = KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000;
+export const INSTITUTIONAL_STUDENT_DOMAIN = "@stud.snpsu.edu.in";
+
+/**
+ * Returns true if the email belongs to the institutional student domain.
+ */
+export function isInstitutionalStudentEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase().endsWith(INSTITUTIONAL_STUDENT_DOMAIN);
+}
 
 export const REQUIRED_DOCS_BY_ROLE: Record<
   RequestedRole,
@@ -89,7 +98,7 @@ export function isAtLeast18(dobIso: string, now: Date = new Date()): boolean {
 }
 
 /**
- * Returns true if documents were never submitted or are older than 7 days.
+ * Returns true if documents were never submitted or are older than 180 days (1 semester).
  */
 export function isDocumentExpired(
   submittedAt: string | null | undefined,

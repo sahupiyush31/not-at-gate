@@ -2,12 +2,23 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RefreshCw, Search } from "lucide-react";
+import { Camera, KeyRound, RefreshCw, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/AppShell";
+import { BarcodeScannerModal } from "@/components/hub/BarcodeScannerModal";
 import { StatusBadge, UrgentBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
 import type { Hostel, Parcel, Profile, UserRole } from "@/types/database";
+
+interface RecipientSuggestion {
+  id: string;
+  email: string;
+  display_name: string | null;
+  phone_number: string | null;
+  roll_number: string | null;
+  default_hostel_id: string | null;
+  default_room_label: string | null;
+}
 
 interface HostelRunnerItem {
   hostel_id: string;
@@ -45,6 +56,14 @@ export function CaretakerDashboardClient({
   const [trackingNumber, setTrackingNumber] = useState("");
   const [carrier, setCarrier] = useState("");
   const [submittingIntake, setSubmittingIntake] = useState(false);
+
+  const [recipientQuery, setRecipientQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<RecipientSuggestion[]>([]);
+  const [scannerOpen, setScannerOpen] = useState(false);
+
+  const [deskPickupParcel, setDeskPickupParcel] = useState<Parcel | null>(null);
+  const [deskPin, setDeskPin] = useState("");
+  const [verifyingDeskPin, setVerifyingDeskPin] = useState(false);
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedRunnerId, setSelectedRunnerId] = useState("");
@@ -178,6 +197,93 @@ export function CaretakerDashboardClient({
       });
     } finally {
       setSubmittingIntake(false);
+    }
+  }
+
+  // Debounced recipient autocomplete by phone, roll number, room, email, or name.
+  useEffect(() => {
+    const q = recipientQuery.trim();
+    if (q.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/hub/recipients?q=${encodeURIComponent(q)}`, {
+        cache: "no-store",
+      })
+        .then((res) => (res.ok ? res.json() : { recipients: [] }))
+        .then((data: { recipients?: RecipientSuggestion[] }) => {
+          setSuggestions(Array.isArray(data.recipients) ? data.recipients : []);
+        })
+        .catch(() => setSuggestions([]));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [recipientQuery]);
+
+  function applyRecipientSuggestion(item: RecipientSuggestion) {
+    setStudentEmail(item.email);
+    setRecipientQuery("");
+    setSuggestions([]);
+    if (
+      item.default_hostel_id &&
+      assignedHostels.some((h) => h.id === item.default_hostel_id)
+    ) {
+      setHostelId(item.default_hostel_id);
+    }
+    if (item.default_room_label) {
+      setRoomLabel(item.default_room_label);
+    }
+    toast({
+      variant: "info",
+      title: "Recipient selected",
+      description: `Pre-filled ${item.email}${item.default_room_label ? ` (Room ${item.default_room_label})` : ""}.`,
+    });
+  }
+
+  async function handleDeskPickupVerify(e: React.FormEvent) {
+    e.preventDefault();
+    if (!deskPickupParcel || !/^\d{4}$/.test(deskPin)) return;
+    setVerifyingDeskPin(true);
+    try {
+      const res = await fetch("/api/hub/pickup/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          parcelId: deskPickupParcel.id,
+          pin: deskPin,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        toast({
+          variant: "error",
+          title: "Desk verification failed",
+          description: data.error ?? "Incorrect or locked PIN.",
+        });
+        setDeskPin("");
+        return;
+      }
+      setParcels((prev) =>
+        prev.map((p) =>
+          p.id === deskPickupParcel.id ? { ...p, status: "delivered" } : p
+        )
+      );
+      toast({
+        variant: "success",
+        title: "Self-pickup completed",
+        description: `${deskPickupParcel.tracking_number} marked delivered at reception desk.`,
+      });
+      setDeskPickupParcel(null);
+      setDeskPin("");
+    } catch (err) {
+      toast({
+        variant: "error",
+        title: "Verification error",
+        description:
+          err instanceof Error ? err.message : "Could not verify desk PIN.",
+      });
+    } finally {
+      setVerifyingDeskPin(false);
     }
   }
 
@@ -334,6 +440,54 @@ export function CaretakerDashboardClient({
               </select>
             </div>
 
+            <div className="relative">
+              <label
+                htmlFor="recipientSearch"
+                className="block text-xs font-semibold text-[#3b2114]"
+              >
+                Quick Recipient Lookup (Phone / Roll No / Room / Email)
+              </label>
+              <div className="relative mt-1.5">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#834b30]"
+                  aria-hidden="true"
+                />
+                <input
+                  id="recipientSearch"
+                  type="search"
+                  value={recipientQuery}
+                  onChange={(e) => setRecipientQuery(e.target.value)}
+                  placeholder="Type phone, roll no., room (e.g. B1016), or email..."
+                  className="w-full rounded-lg border border-[#d2bcae] bg-[#f7f2ea] py-2 pl-9 pr-3 text-xs text-[#3b2114] placeholder:text-[#834b30]/70 focus:border-[#7a3e22] focus:outline-none focus:ring-2 focus:ring-[#7a3e22]/25"
+                />
+              </div>
+              {suggestions.length > 0 ? (
+                <ul className="mt-1.5 max-h-48 divide-y divide-[#ebd9cb] overflow-y-auto rounded-xl border border-[#d2bcae] bg-[#fdfbf3] shadow-lg">
+                  {suggestions.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => applyRecipientSuggestion(item)}
+                        className="block w-full px-3 py-2 text-left text-xs transition hover:bg-[#f7f2ea]"
+                      >
+                        <span className="block font-semibold text-[#3b2114]">
+                          {item.display_name || item.email}
+                        </span>
+                        <span className="block text-[11px] text-[#6b4430]">
+                          {item.email}
+                          {item.roll_number ? ` · ${item.roll_number}` : ""}
+                          {item.phone_number ? ` · ${item.phone_number}` : ""}
+                          {item.default_room_label
+                            ? ` · Room ${item.default_room_label}`
+                            : ""}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+
             <div>
               <label
                 htmlFor="studentEmail"
@@ -390,12 +544,22 @@ export function CaretakerDashboardClient({
             </div>
 
             <div>
-              <label
-                htmlFor="trackingNumber"
-                className="block text-xs font-semibold text-[#3b2114]"
-              >
-                Tracking / AWB Number
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="trackingNumber"
+                  className="block text-xs font-semibold text-[#3b2114]"
+                >
+                  Tracking / AWB Number
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#d2bcae] bg-[#f7f2ea] px-2.5 py-1 text-[11px] font-semibold text-[#7a3e22] transition hover:bg-white"
+                >
+                  <Camera className="h-3 w-3" aria-hidden="true" />
+                  Scan AWB
+                </button>
+              </div>
               <input
                 id="trackingNumber"
                 type="text"
@@ -532,7 +696,24 @@ export function CaretakerDashboardClient({
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       <StatusBadge status={parcel.status} />
+                      {parcel.self_pickup_requested_at ? (
+                        <span className="rounded-full border border-[#7a3e22]/30 bg-[#f7f2ea] px-2 py-0.5 text-[10px] font-semibold text-[#7a3e22]">
+                          Self-Pickup
+                        </span>
+                      ) : null}
                       {parcel.urgent_requested_at ? <UrgentBadge /> : null}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setDeskPickupParcel(parcel);
+                          setDeskPin("");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#d2bcae] bg-[#fdfbf3] px-2.5 py-1 text-[10px] font-semibold text-[#7a3e22] transition hover:bg-[#f7f2ea]"
+                      >
+                        <KeyRound className="h-3 w-3" aria-hidden="true" />
+                        Desk Pickup
+                      </button>
                     </div>
                   </label>
                 );
@@ -541,6 +722,85 @@ export function CaretakerDashboardClient({
           </div>
         </section>
       </div>
+
+      <BarcodeScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={(value) => {
+          setTrackingNumber(value);
+          toast({
+            variant: "success",
+            title: "AWB scanned",
+            description: `Populated tracking number: ${value}`,
+          });
+        }}
+      />
+
+      {deskPickupParcel ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Verify reception desk pickup PIN"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3b2114]/60 p-4 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={handleDeskPickupVerify}
+            className="w-full max-w-sm rounded-3xl border border-[#ebd9cb] bg-[#fdfbf3] p-6 text-[#3b2114] shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#3b2114]">
+                  Desk Self-Pickup Verification
+                </h2>
+                <p className="mt-1 text-xs text-[#6b4430]">
+                  Enter the student&apos;s 4-digit PIN for{" "}
+                  <span className="font-mono font-semibold text-[#3b2114]">
+                    {deskPickupParcel.tracking_number}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeskPickupParcel(null)}
+                aria-label="Close desk verification modal"
+                className="rounded-full p-1 text-[#6b4430] hover:bg-[#ebd9cb]/50"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="\d{4}"
+              maxLength={4}
+              required
+              autoFocus
+              value={deskPin}
+              onChange={(e) => setDeskPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              placeholder="0000"
+              className="mt-4 w-full rounded-xl border border-[#d2bcae] bg-[#f7f2ea] px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.45em] text-[#3b2114] focus:border-[#7a3e22] focus:outline-none focus:ring-2 focus:ring-[#7a3e22]/25"
+            />
+
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeskPickupParcel(null)}
+                className="flex-1 rounded-full border border-[#d2bcae] px-4 py-2 text-xs font-semibold text-[#6b4430] hover:bg-[#f7f2ea]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={verifyingDeskPin || deskPin.length !== 4}
+                className="flex-1 rounded-full bg-[#7a3e22] px-4 py-2 text-xs font-semibold text-[#fdfbf3] transition hover:bg-[#63311a] disabled:opacity-50"
+              >
+                {verifyingDeskPin ? "Verifying..." : "Verify & Deliver"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </AppShell>
   );
 }

@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import {
   getRoleHomePath,
   isAccountApprovedAndCurrent,
 } from "@/lib/auth/require-role";
-import { isValidRequestedRole } from "@/lib/security/kyc";
+import {
+  isInstitutionalStudentEmail,
+  isValidRequestedRole,
+} from "@/lib/security/kyc";
 import type { Profile } from "@/types/database";
 
 function getPublicOrigin(request: Request): string {
@@ -62,11 +65,35 @@ export async function GET(request: Request) {
       } = await supabase.auth.getUser();
 
       if (user) {
-        const { data: profile } = await supabase
+        let { data: profile } = await supabase
           .from("profiles")
           .select("*")
           .eq("id", user.id)
           .single<Profile>();
+
+        // Auto-approve institutional @stud.snpsu.edu.in Google OAuth students immediately.
+        if (
+          user.email &&
+          isInstitutionalStudentEmail(user.email) &&
+          (!profile ||
+            profile.role === "pending_staff" ||
+            profile.verification_status !== "approved")
+        ) {
+          const serviceClient = createServiceRoleClient();
+          const { data: promoted } = await serviceClient
+            .from("profiles")
+            .update({
+              role: "student",
+              verification_status: "approved",
+              documents_submitted_at: new Date().toISOString(),
+            })
+            .eq("id", user.id)
+            .select("*")
+            .single<Profile>();
+          if (promoted) {
+            profile = promoted;
+          }
+        }
 
         if (!profile || !isAccountApprovedAndCurrent(profile)) {
           const roleQuery = isValidRequestedRole(roleParam)

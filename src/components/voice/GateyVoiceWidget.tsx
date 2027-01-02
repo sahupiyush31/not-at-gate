@@ -77,6 +77,7 @@ export function GateyVoiceWidget({
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [callState, setCallState] = useState<CallState>("idle");
+  const [slowConnect, setSlowConnect] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [speakerBlocked, setSpeakerBlocked] = useState(false);
   const [language, setLanguage] = useState<Lang>(initialLanguage);
@@ -153,6 +154,18 @@ export function GateyVoiceWidget({
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
+
+  // Show non-intrusive status micro-copy if WebRTC negotiation exceeds 3 seconds.
+  useEffect(() => {
+    if (callState !== "connecting") {
+      setSlowConnect(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSlowConnect(true);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [callState]);
 
   // Cleanup active call on unmount.
   useEffect(() => {
@@ -726,6 +739,20 @@ export function GateyVoiceWidget({
               ಕನ್ನಡ
             </button>
           </div>
+
+          {callState === "connecting" && slowConnect && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-2.5 flex items-center gap-2 rounded-lg border border-[#7a3e22]/20 bg-[#f7f2ea] px-3 py-2 text-[11px] font-medium text-[#5c3a28]"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#7a3e22]"
+              />
+              <span>Establishing secure voice connection...</span>
+            </div>
+          )}
 
           {errorMsg && (
             <p className="mt-3 rounded-lg border border-[#b42318]/25 bg-[#b42318]/5 px-3 py-2 text-[11px] text-[#b42318]">

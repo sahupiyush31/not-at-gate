@@ -20,12 +20,14 @@ Every new user starts with access restricted (**Approval Pending**) until the Su
 ## 4. Core Features
 - **Google OAuth Sign-In:** Passwordless Google sign-in with 4 role options on `/login` and `/auth/confirmed` confirmation screen.
 - **Warehouse Reminder Notifications:** Real-time reminder bell dropdown, unread counter, warehouse reminder banner, and optional opt-in browser pop-up alerts on `/dashboard` reminding students about parcels kept in their hostel/PG warehouse (prioritizing urgent, 48h+, 24h+, and new arrivals; never exposing PINs).
-- **Strict KYC Verification & 7-Day Renewal:**
-  - **Students:** Mandatory **Student ID Card**; optional **Current Course Fee Receipt** and **Aadhaar Card** (JPEG/PDF, max 5 MB).
+- **Strict KYC Verification & 180-Day (Semester) Renewal:**
+  - **Institutional Auto-Approval:** Authenticated Google OAuth emails ending in `@stud.snpsu.edu.in` are automatically approved as `student`.
+  - **Other Students:** Mandatory **Student ID Card**; optional **Current Course Fee Receipt** and **Aadhaar Card** (JPEG/PDF, max 5 MB).
   - **Runners & Caretakers:** Must be **18+** (DOB + confirmation) with mandatory **PAN Card** and **Aadhaar Card** (JPEG/PDF, max 5 MB).
-  - **7-Day Cycle:** All non-admin users must re-upload documents every 7 days; new uploads replace old files atomically.
+  - **180-Day Cycle:** Non-admin verification stays valid for 180 days (one academic semester).
 - **Real-Time Live Queues:** Instant Supabase Realtime updates across `/dashboard`, `/hub`, and `/dispatch`.
-- **Encrypted 4-Digit Handoff PINs:** Generated server-side (`crypto.randomInt`), encrypted at rest with AES-256-GCM (`PIN_ENCRYPTION_KEY`), decrypted only for the authenticated recipient (`GET /api/parcels/[id]/pin`), locked for 15 minutes after 5 failed attempts, and failed attempts logged as `delivery_attempted`.
+- **Encrypted 4-Digit Handoff PINs:** Generated server-side (`crypto.randomInt`), encrypted at rest with versioned AES-256-GCM (`v1:<iv>:<tag>:<ciphertext>` supporting zero-downtime key rotation), decrypted only for the authenticated recipient (`GET /api/parcels/[id]/pin`), locked for 15 minutes after 5 failed attempts, and failed attempts logged as `delivery_attempted`.
+- **Dual Intake, Self-Pickup, Consolidation, Floor Clustering & PWA:** Caretakers can look up recipients manually or scan AWB/QR labels via mobile camera (`BarcodeDetector` + `@zxing/library`), verify reception desk self-pickup PINs directly, batch-consolidate same-window parcels under a shared PIN, runners see queues clustered by **Hostel → Floor → Room**, and the app is installable as a standalone PWA.
 - **Legal & DPDP Act (2023) Compliance:** `/privacy`, `/terms`, `/cookies`, consent banner/preferences modal (`ConsentBanner`), and zero third-party analytics trackers.
 - **Hardened Security & Auditability:** 7-day KYC enforced in API routes and PostgreSQL RLS/RPCs, DB-verified notifications (zero open relay), immutable `role_audit_log`, per-user/IP rate limiting, and strict HTTP security headers. See [SECURITY.md](./SECURITY.md).
 - **Gatey Voice AI Assistant:** Global, draggable floating icon featuring **Priya**'s official Voqalize portrait & live lip-synced WebGL 2 avatar (`@voqalize/avatar`), supporting **English (`en-IN`)** and **Kannada (`kn-IN`)** across the landing page and all dashboards. Powered by self-hosted `gatey-brain/` on **Google Gemini** (`GeminiBrain`).

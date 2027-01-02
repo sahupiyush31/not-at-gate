@@ -5,11 +5,11 @@ A free, real-time parcel intake and room handoff web app for hostels, PGs, and r
 ## Roles & Verification
 
 - **Landing / Guests (`/`):** Can browse Not At Gate and talk to **Gatey** (`guest` mode, zero private data access, rate-limited per IP).
-- **Student (`/dashboard`):** View incoming parcels, receive in-app & optional browser **warehouse reminder notifications** when parcels are kept at their hostel/PG, reveal 4-digit handoff PIN, book a 1-hour evening delivery window (5 PM–10 PM IST), or request an urgent drop. Requires **Student ID Card** (mandatory) and optional **Fee Receipt** / **Aadhaar Card**.
-- **Warehouse Caretaker (`/hub`):** Log incoming packages by recipient email, monitor parcels open for more than 48 hours, and batch-dispatch to runners. Must be **18+** with mandatory **PAN Card** and **Aadhaar Card**.
-- **Delivery Runner (`/dispatch`):** View assigned drops (urgent requests pinned at the top) and complete handoffs by verifying the recipient's 4-digit PIN. Must be **18+** with mandatory **PAN Card** and **Aadhaar Card**.
+- **Student (`/dashboard`):** View incoming parcels, receive in-app & optional browser/Telegram **warehouse reminder notifications**, save **default Hostel & Room settings**, reveal 4-digit handoff PIN, book a 1-hour evening delivery window (5 PM–10 PM IST, consolidated automatically under a shared PIN when multiple parcels share a window), request **Collect at Hub / Reception** self-pickup, or request an urgent drop. **`@stud.snpsu.edu.in` Google accounts are auto-approved as Students immediately**; other students require **Student ID Card** (mandatory) and optional **Fee Receipt** / **Aadhaar Card**.
+- **Warehouse Caretaker (`/hub`):** Dual intake with **manual lookup/autocomplete** (phone, roll no., room, name, or email — auto-filling saved hostel & room defaults) and **zero-cost web camera AWB/QR scanner** (`BarcodeDetector` + `@zxing/library` fallback). Verify **Desk Self-Pickup** 4-digit PINs directly, monitor parcels open for >48h, and batch-dispatch to runners. Must be **18+** with mandatory **PAN Card** and **Aadhaar Card**.
+- **Delivery Runner (`/dispatch`):** View active drops clustered hierarchically by **Hostel Building → Floor → Room Number** (urgent requests pinned first; **Batch PIN** badges on consolidated drops) and complete handoffs by verifying the recipient's 4-digit PIN. Must be **18+** with mandatory **PAN Card** and **Aadhaar Card**.
 - **Super Admin (`/staff`):** Review uploaded KYC documents via 60s private signed URLs, approve or revoke users, assign roles (audited in `role_audit_log`), and manage hostel hubs.
-- **Approval Gate (`/pending`):** All non-admin users see **Approval Pending** until approved by the Super Admin, and must re-upload verification documents every 7 days (old files are replaced atomically).
+- **Approval Gate (`/pending`):** Non-admin users without auto-approval see **Approval Pending** until approved by the Super Admin, and must re-upload verification documents every **180 days (one academic semester)**.
 
 ## Gatey Voice AI Assistant
 
@@ -76,5 +76,5 @@ A free, real-time parcel intake and room handoff web app for hostels, PGs, and r
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — System flow, folder structure, and Gatey architecture
 - [DESIGN.md](./DESIGN.md) — Visual palette, UI guidelines, and floating widget design
 - [SECURITY.md](./SECURITY.md) — Security posture, audit remediations, and Gatey security rules
-- [MEMORY.md](./MEMORY.md) — Full project changelog (Phases 1–15)
+- [MEMORY.md](./MEMORY.md) — Full project changelog (Phases 1–17)
 - [gatey-brain/README.md](./gatey-brain/README.md) — Gatey Python brain setup and deployment
