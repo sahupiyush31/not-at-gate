@@ -429,9 +429,8 @@ class GateyBrain(GeminiBrain):
 
     def _language_config(self, lang: str) -> Config:
         target = "kn-IN" if lang == "kn-IN" else "en-IN"
-        langs = ["kn", "en"] if target == "kn-IN" else ["en", "kn"]
         return Config(
-            stt=SttConfig(model="audira-multi", languages=langs),
+            stt=SttConfig(language=target),
             tts=TtsConfig(voice="aurivox-1/priya", language=target),
         )
 

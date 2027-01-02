@@ -58,11 +58,7 @@ export async function POST(request: Request) {
         config: {
           record: false,
           stt: {
-            model: "audira-multi",
-            languages:
-              snapshot.preferred_language === "kn-IN"
-                ? ["kn", "en"]
-                : ["en", "kn"],
+            language: snapshot.preferred_language,
           },
           tts: {
             voice: "aurivox-1/priya",
